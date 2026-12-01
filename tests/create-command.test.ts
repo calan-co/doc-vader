@@ -211,12 +211,12 @@ it.each(["/work-management/frontmatter/work-item", "/local/work-item"])("validat
   expect(JSON.parse(result.stderr).error.message).toContain("owner");
 });
 
-it("work create refuses two project declarations of a referenced package support ID", () => {
+it.each(["json", "JSON"])("work create refuses a duplicate referenced support ID in other-policy.%s", extension => {
   const root = project(), ref = "schemas/work-management/contracts/work-item-structure.json";
   const declared = path.join(root, ref), schema = JSON.parse(readFileSync(ref, "utf8"));
   mkdirSync(path.dirname(declared), { recursive: true });
   writeFileSync(declared, JSON.stringify(schema));
-  const other = path.join(root, "schemas/frontmatter/other-policy.json");
+  const other = path.join(root, `schemas/frontmatter/other-policy.${extension}`);
   mkdirSync(path.dirname(other), { recursive: true });
   writeFileSync(other, JSON.stringify({ $id: schema.$id, required: ["owner"] }));
 

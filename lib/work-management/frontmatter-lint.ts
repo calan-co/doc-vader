@@ -380,7 +380,7 @@ function collectSchemaFiles(dirPath: string, overrideDir?: string): string[] {
       if (entry.name === "latest.json" && dirname(realpathSync(fullPath)) === dirPath) continue;
       throw new Error(`Unsafe schema symlink: ${fullPath}`);
     }
-    if (entry.name.endsWith(".json")) {
+    if (entry.name.toLowerCase().endsWith(".json")) {
       if (!entry.isFile()) throw new Error(`Schema is not a regular file: ${fullPath}`);
       files.push(fullPath);
     } else if (entry.isDirectory()) {
