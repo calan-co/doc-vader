@@ -131,6 +131,21 @@ it.each(["relative path", "symlink"])("rejects an output outside the project via
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
+it.each(["schemas", "schemas/work-management", "schemas/work-management/frontmatter", "schemas/work-management/frontmatter/work-item.json"])("refuses a project schema symlink at %s without writing output", link => {
+  const root = project(), outside = project();
+  const schemaPath = "schemas/work-management/frontmatter/work-item.json";
+  const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
+  schema.allOf.push({ required: ["owner"] });
+  mkdirSync(path.dirname(path.join(outside, schemaPath)), { recursive: true });
+  writeFileSync(path.join(outside, schemaPath), JSON.stringify(schema));
+  mkdirSync(path.dirname(path.join(root, link)), { recursive: true });
+  symlinkSync(path.join(outside, link), path.join(root, link), link === schemaPath ? "file" : "junction");
+  const result = create(root);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining("schema symlink") });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
 it("validates against the declared project's schema before falling back to packaged schemas", () => {
   const root = project();
   const schemaPath = "schemas/work-management/frontmatter/work-item.json";

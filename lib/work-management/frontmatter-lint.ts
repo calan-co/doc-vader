@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import {
   dirname,
   isAbsolute,
@@ -409,6 +409,11 @@ function collectSchemaFiles(dirPath: string): string[] {
 
   for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
     const fullPath = join(dirPath, entry.name);
+    if (entry.isSymbolicLink()) {
+      // Bundled latest.json aliases point to sibling versions, not overrides.
+      if (entry.name === "latest.json" && dirname(realpathSync(fullPath)) === dirPath) continue;
+      throw new Error(`Unsafe schema symlink: ${fullPath}`);
+    }
     if (entry.isDirectory()) {
       files.push(...collectSchemaFiles(fullPath));
     } else if (entry.isFile() && entry.name.endsWith(".json")) {
@@ -550,6 +555,11 @@ export function loadSchemas(workspaceRoot = process.cwd()) {
     workspaceSchemaRoot,
     "work-management",
   );
+  for (const dir of [workspaceSchemaRoot, workspaceFrontmatterSchemaDir, workspaceWorkManagementSchemaDir]) {
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`Unsafe schema symlink: ${dir}`);
+    }
+  }
   const schemaFiles = [
     ...collectSchemaFilesWithWorkspaceOverrides(
       workspaceFrontmatterSchemaDir,
