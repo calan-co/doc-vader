@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -185,6 +185,26 @@ it("validates against the declared project's schema before falling back to packa
   expect(result.status).toBe(1);
   expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining("priority") });
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it("resolves the declared schema path using filesystem case semantics, not the listed extension", () => {
+  const root = project(), schemaPath = "schemas/work-management/frontmatter/work-item.json";
+  const declared = path.join(root, schemaPath);
+  const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
+  schema.allOf.push({ required: ["owner"] });
+  mkdirSync(path.dirname(declared), { recursive: true });
+  writeFileSync(path.join(path.dirname(declared), "work-item.JSON"), JSON.stringify(schema));
+
+  const result = create(root, ["work", "create"]);
+  if (existsSync(declared)) {
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining("owner") });
+    expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+  } else {
+    // On a case-sensitive filesystem the uppercase extension denotes a different file.
+    expect(result.status, result.stderr).toBe(0);
+    expect(readdirSync(path.join(root, "backlog"))).toEqual([path.basename(output)]);
+  }
 });
 
 it("lists supported templates and the concurrent ID limitation in create help", () => {

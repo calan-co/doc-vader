@@ -401,8 +401,17 @@ function resolveSchemaPath(schemaPath: string): string {
   return fallback.endsWith(".json") ? fallback : `${fallback}.json`;
 }
 
+function lstatSchemaIfPresent(path: string) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return undefined;
+  }
+}
+
 function assertSchemaDirectoryIfPresent(dir: string): void {
-  const entry = lstatSync(dir, { throwIfNoEntry: false });
+  const entry = lstatSchemaIfPresent(dir);
   if (entry?.isSymbolicLink()) throw new Error(`Unsafe schema symlink: ${dir}`);
   if (entry && !entry.isDirectory()) throw new Error(`Schema path is not a directory: ${dir}`);
 }
@@ -438,10 +447,17 @@ function collectSchemaFilesWithWorkspaceOverrides(
 ): string[] {
   const files = new Map<string, string>();
   for (const filePath of collectSchemaFiles(packagedDir, workspaceDir)) {
-    files.set(toPosixPath(relative(packagedDir, filePath)), filePath);
+    // Let the filesystem resolve the declared spelling; a directory listing may use different case.
+    const override = join(workspaceDir, relative(packagedDir, filePath));
+    const entry = lstatSchemaIfPresent(override);
+    if (entry?.isSymbolicLink()) throw new Error(`Unsafe schema symlink: ${override}`);
+    if (entry && !entry.isFile()) throw new Error(`Schema is not a regular file: ${override}`);
+    const selected = entry ? override : filePath;
+    files.set(realpathSync.native(selected), selected);
   }
   for (const filePath of collectSchemaFiles(workspaceDir)) {
-    files.set(toPosixPath(relative(workspaceDir, filePath)), filePath);
+    const key = realpathSync.native(filePath);
+    if (!files.has(key)) files.set(key, filePath);
   }
   return [...files.values()];
 }
