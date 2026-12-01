@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -54,6 +54,24 @@ it.each(["---", "--- ", "---yaml", "--- YML\t"])("work create detects an alias I
   expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: "CREATE_COLLISION",
     details: { reason: "id", id: "wi-123", path: "docs/existing.md" } } });
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it("finds the existing Work Item after renaming first.md to first.MD", () => {
+  const root = project(), first = "backlog/first.md", renamed = "backlog/first.MD";
+  const created = create(root, ["work", "create"], first);
+  expect(created.status, created.stderr).toBe(0);
+  renameSync(path.join(root, first), path.join(root, renamed));
+
+  const result = create(root, ["work", "create"], "backlog/second.md");
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: "CREATE_COLLISION",
+    details: { reason: "id", id: "wi-123", path: renamed } } });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual(["first.MD"]);
+
+  const graph = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), path.resolve("cli/doc-vader.ts"),
+    "work", "graph", "inspect", "wi:123"], { cwd: root, encoding: "utf8" });
+  expect(graph.status, graph.stderr).toBe(0);
+  expect(JSON.parse(graph.stdout).node.source.filePath).toBe(renamed);
 });
 
 it("work create refuses the Work Item already visible to graph inspect from JSON frontmatter", () => {

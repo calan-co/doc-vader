@@ -305,7 +305,7 @@ export async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
       files.push(...(await collectMarkdownFiles(fullPath)));
       continue;
     }
-    if (entry.isFile() && entry.name.endsWith(".md")) {
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
       files.push(fullPath);
     }
   }
