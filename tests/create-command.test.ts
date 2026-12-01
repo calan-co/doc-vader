@@ -164,6 +164,16 @@ it.each(["directory", ...(process.platform === "win32" ? [] : ["FIFO"])])("refus
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
+it.each(["schemas", "schemas/work-management", "schemas/work-management/frontmatter", "schemas/work-management/workflows/default"])("work create refuses a file in place of the schema directory %s", ancestor => {
+  const root = project(), file = path.join(root, ancestor);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "not a directory");
+  const result = create(root, ["work", "create"], "backlog/test.md");
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining(ancestor.split("/").join(path.sep)) });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
 it("validates against the declared project's schema before falling back to packaged schemas", () => {
   const root = project();
   const schemaPath = "schemas/work-management/frontmatter/work-item.json";

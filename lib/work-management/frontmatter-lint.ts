@@ -401,7 +401,14 @@ function resolveSchemaPath(schemaPath: string): string {
   return fallback.endsWith(".json") ? fallback : `${fallback}.json`;
 }
 
-function collectSchemaFiles(dirPath: string): string[] {
+function assertSchemaDirectoryIfPresent(dir: string): void {
+  const entry = lstatSync(dir, { throwIfNoEntry: false });
+  if (entry?.isSymbolicLink()) throw new Error(`Unsafe schema symlink: ${dir}`);
+  if (entry && !entry.isDirectory()) throw new Error(`Schema path is not a directory: ${dir}`);
+}
+
+function collectSchemaFiles(dirPath: string, overrideDir?: string): string[] {
+  if (overrideDir) assertSchemaDirectoryIfPresent(overrideDir);
   const files: string[] = [];
   if (!existsSync(dirPath)) {
     return files;
@@ -418,7 +425,7 @@ function collectSchemaFiles(dirPath: string): string[] {
       if (!entry.isFile()) throw new Error(`Schema is not a regular file: ${fullPath}`);
       files.push(fullPath);
     } else if (entry.isDirectory()) {
-      files.push(...collectSchemaFiles(fullPath));
+      files.push(...collectSchemaFiles(fullPath, overrideDir && join(overrideDir, entry.name)));
     }
   }
 
@@ -430,7 +437,7 @@ function collectSchemaFilesWithWorkspaceOverrides(
   packagedDir: string,
 ): string[] {
   const files = new Map<string, string>();
-  for (const filePath of collectSchemaFiles(packagedDir)) {
+  for (const filePath of collectSchemaFiles(packagedDir, workspaceDir)) {
     files.set(toPosixPath(relative(packagedDir, filePath)), filePath);
   }
   for (const filePath of collectSchemaFiles(workspaceDir)) {
@@ -556,11 +563,7 @@ export function loadSchemas(workspaceRoot = process.cwd()) {
     workspaceSchemaRoot,
     "work-management",
   );
-  for (const dir of [workspaceSchemaRoot, workspaceFrontmatterSchemaDir, workspaceWorkManagementSchemaDir]) {
-    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      throw new Error(`Unsafe schema symlink: ${dir}`);
-    }
-  }
+  assertSchemaDirectoryIfPresent(workspaceSchemaRoot);
   const schemaFiles = [
     ...collectSchemaFilesWithWorkspaceOverrides(
       workspaceFrontmatterSchemaDir,
