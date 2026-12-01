@@ -174,6 +174,19 @@ it.each(["schemas", "schemas/work-management", "schemas/work-management/frontmat
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
+it.each([undefined, "", "   ", 123, "not-a-work-item-id", "wi:wi-"])("work create requires an ID even when the project schema only requires title (id=%j)", id => {
+  const root = project(), schema = path.join(root, "schemas/work-management/frontmatter/work-item.json");
+  mkdirSync(path.dirname(schema), { recursive: true });
+  writeFileSync(schema, JSON.stringify({ type: "object", required: ["title"] }));
+  writeFileSync(path.join(root, "request.json"), JSON.stringify({ ...payload, frontmatter: { title: "Example", id } }));
+
+  const result = create(root, ["work", "create"]);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining("frontmatter.id") });
+  expect(result.stdout).toBe("");
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
 it("validates against the declared project's schema before falling back to packaged schemas", () => {
   const root = project();
   const schemaPath = "schemas/work-management/frontmatter/work-item.json";

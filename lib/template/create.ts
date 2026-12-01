@@ -38,6 +38,8 @@ export async function createDocument({ template, root, payload, output }: Create
     const validate = await registry.compileAsync({ $ref: ref });
     if (!validate(value)) throw new Error(`${ref}: ${registry.errorsText(validate.errors)}`);
   }
+  const id = projectedDocumentIdentity(frontmatter)?.nodeId;
+  if (!id || id.endsWith(":")) throw new Error("Creation requires a nonempty canonical frontmatter.id");
   // The Work Item template iterates notes; its schema also accepts one string.
   const content = request.content;
   const body = renderTempljsTemplate(source, template === "work-item" && typeof content.notes === "string"
@@ -55,7 +57,6 @@ export async function createDocument({ template, root, payload, output }: Create
     });
   }
   if (existsSync(target)) collision("path");
-  const id = documentIdentity(frontmatter);
   for (const name of DEFAULT_WORKSPACE_DIRS) {
     const workspace = path.join(root, name);
     if (!existsSync(workspace)) continue;
