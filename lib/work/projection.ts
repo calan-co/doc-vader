@@ -346,16 +346,7 @@ async function readMarkdownDocuments(
   return documents;
 }
 
-function isWorkItemDocument(document: MarkdownDocument): boolean {
-  return asString(document.frontmatter.type) === "work-item";
-}
-
-function isRecordDocument(document: MarkdownDocument): boolean {
-  return asString(document.frontmatter.type) === "record";
-}
-
-function isProjectlikeDocument(document: MarkdownDocument): boolean {
-  const type = asString(document.frontmatter.type);
+function isProjectlikeType(type: string | undefined): boolean {
   return (
     type === "project" ||
     type === "release" ||
@@ -409,7 +400,7 @@ function createRecordNode(document: MarkdownDocument): WorkGraphNode | undefined
   if (!id || !title) {
     return undefined;
   }
-  const stableId = id.startsWith("record:") ? id : `record:${id}`;
+  const stableId = resolveDocumentNodeId("record", id);
   return {
     id: stableId,
     type: "record",
@@ -509,22 +500,17 @@ function normalizeClaimScopeRef(record: RuntimeClaimRecord): string {
   return canonicalScopeNodeId(`${record.target_type}:${record.target_id}`);
 }
 
-function resolveDocumentKind(document: MarkdownDocument): WorkGraphNodeType | undefined {
-  if (isWorkItemDocument(document)) {
-    return "work-item";
-  }
-  if (isRecordDocument(document)) {
-    return "record";
-  }
-  if (isProjectlikeDocument(document)) {
+function resolveDocumentKind(frontmatter: JsonObject): WorkGraphNodeType | undefined {
+  const type = asString(frontmatter.type);
+  if (type === "work-item" || type === "record") return type;
+  if (isProjectlikeType(type)) {
     return "scope";
   }
   return undefined;
 }
 
 function resolveDocumentNodeId(
-  document: MarkdownDocument,
-  kind: WorkGraphNodeType | undefined,
+  kind: WorkGraphNodeType,
   id: string,
 ): string {
   switch (kind) {
@@ -566,34 +552,20 @@ function createNodeFromDocument(
   }
 }
 
-function resolveDocumentNode(
-  document: MarkdownDocument,
-): ResolvedDocument | undefined {
-  const id = asString(document.frontmatter.id);
-  if (!id) {
-    return undefined;
-  }
-
-  const kind = resolveDocumentKind(document);
-  if (!kind) {
-    return undefined;
-  }
-
-  return {
-    document,
-    nodeId: resolveDocumentNodeId(document, kind, id),
-    nodeType: kind,
-  };
-}
-
-function safelyResolveDocumentNode(
-  document: MarkdownDocument,
-): ResolvedDocument | undefined {
+export function projectedDocumentIdentity(frontmatter: JsonObject): Omit<ResolvedDocument, "document"> | undefined {
+  const id = asString(frontmatter.id);
+  const kind = resolveDocumentKind(frontmatter);
+  if (!id || !kind) return undefined;
   try {
-    return resolveDocumentNode(document);
+    return { nodeId: resolveDocumentNodeId(kind, id), nodeType: kind };
   } catch {
     return undefined;
   }
+}
+
+function safelyResolveDocumentNode(document: MarkdownDocument): ResolvedDocument | undefined {
+  const identity = projectedDocumentIdentity(document.frontmatter);
+  return identity && { document, ...identity };
 }
 
 function createProjectionDiagnostic(options: {
@@ -627,7 +599,7 @@ function classifyDocument(document: MarkdownDocument): ClassifiedDocument {
   }
 
   const resolved = safelyResolveDocumentNode(document);
-  if (resolved === undefined && resolveDocumentKind(document)) {
+  if (!resolved && resolveDocumentKind(document.frontmatter)) {
     return {
       document,
       documentId,

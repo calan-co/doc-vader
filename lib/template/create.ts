@@ -5,16 +5,17 @@ import matter from "gray-matter";
 import yaml from "js-yaml";
 import { TaskCommandError } from "../task/errors.js";
 import { loadSchemas, PACKAGE_ROOT } from "../work-management/frontmatter-lint.js";
-import { collectMarkdownFiles, DEFAULT_WORKSPACE_DIRS } from "../work/projection.js";
-import { canonicalizeWorkItemScopeRef } from "../work/scope-ref.js";
+import { collectMarkdownFiles, DEFAULT_WORKSPACE_DIRS, projectedDocumentIdentity } from "../work/projection.js";
 import { renderTempljsTemplate } from "./render.js";
 
 type CreateOptions = { template: string; root: string; payload: string; output: string };
 const draft = { lifecycle: "draft", status: "draft", status_reason: "awaiting-approval" };
 
-function documentIdentity(id: unknown): unknown {
-  return typeof id === "string" && /^(?:wi[-:]|work-item:)/i.test(id.trim())
-    ? canonicalizeWorkItemScopeRef(id) : id;
+function documentIdentity(data: Record<string, unknown>) {
+  // Legacy documents may have a Work Item ID without a projectable type.
+  return projectedDocumentIdentity(data)?.nodeId
+    ?? projectedDocumentIdentity({ type: "work-item", id: data.id })?.nodeId
+    ?? data.id;
 }
 
 export async function createDocument({ template, root, payload, output }: CreateOptions) {
@@ -42,7 +43,7 @@ export async function createDocument({ template, root, payload, output }: Create
   const content = request.content;
   const body = renderTempljsTemplate(source, template === "work-item" && typeof content.notes === "string"
     ? { ...content, notes: [content.notes] } : content);
-  const markdown = `---\n${yaml.dump(frontmatter)}---\n\n${body}`;
+  const markdown = `---\n${yaml.dump(frontmatter, { forceQuotes: true })}---\n\n${body}`;
   const dir = await realpath(path.dirname(path.resolve(root, output)));
   if (dir !== path.join(root, "backlog") || path.extname(output) !== ".md" || path.basename(output).startsWith(".")) {
     throw new Error("Output must be a non-hidden Markdown file in the project's existing backlog directory");
@@ -55,7 +56,7 @@ export async function createDocument({ template, root, payload, output }: Create
     });
   }
   if (existsSync(target)) collision("path");
-  const id = documentIdentity(result.id);
+  const id = documentIdentity(frontmatter);
   for (const name of DEFAULT_WORKSPACE_DIRS) {
     const workspace = path.join(root, name);
     if (!existsSync(workspace)) continue;
@@ -66,7 +67,8 @@ export async function createDocument({ template, root, payload, output }: Create
       const raw = (await readFile(file, "utf8")).replace(/^\uFEFF/, "");
       // Use projection's fence parser, but never dispatch to a non-YAML engine.
       if (!matter.test(raw) || !["", "yaml", "yml"].includes(matter.language(raw).name.toLowerCase())) continue;
-      if (documentIdentity(matter(raw, {}).data?.id) === id) {
+      const data = matter(raw, {}).data;
+      if (data && (data.id === result.id || documentIdentity(data) === id)) {
         collision("id", relative);
       }
     }

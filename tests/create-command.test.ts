@@ -153,6 +153,34 @@ it("lists supported templates and the concurrent ID limitation in create help", 
   expect(stdout).toMatch(/serialize/i);
 });
 
+it("preserves a numeric-looking Work Item title on graph readback", () => {
+  const root = project();
+  writeFileSync(path.join(root, "request.json"), JSON.stringify({
+    ...payload, frontmatter: { ...payload.frontmatter, title: "1_500" },
+  }));
+  const result = create(root, ["work", "create"]);
+  expect(result.status, result.stderr).toBe(0);
+  const graph = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), path.resolve("cli/doc-vader.ts"),
+    "work", "graph", "inspect", "wi:123"], { cwd: root, encoding: "utf8" });
+  expect(graph.status, graph.stderr).toBe(0);
+  expect(JSON.parse(graph.stdout).node.label).toBe("1_500");
+});
+
+it("rejects a Record ID already projected from an unprefixed record without writing the output", () => {
+  const root = project(), existing = "docs/existing.md";
+  mkdirSync(path.join(root, "docs"));
+  writeFileSync(path.join(root, existing), "---\ntype: record\nid: example\n---\n");
+  writeFileSync(path.join(root, "request.json"), JSON.stringify({
+    frontmatter: { id: "record:example", title: "Example", summary: "An observation", subtype: "evidence", lifecycle: "draft", status: "draft" },
+    content: { entityType: "record", recordedAt: "2026-01-01T00:00:00Z", observation: "Observed", subjectRefs: ["project:example"] },
+  }));
+  const result = create(root, ["create", "--template", "record"], "backlog/new.md");
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: "CREATE_COLLISION",
+    details: { reason: "id", id: "record:example", path: existing } } });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
 it("creates a Release from its own schema and template", () => {
   const root = project(), dest = "backlog/release-example.md";
   writeFileSync(path.join(root, "request.json"), JSON.stringify({
