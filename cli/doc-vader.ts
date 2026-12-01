@@ -2381,10 +2381,11 @@ function registerWorkCommandSurface(surface: Command): void {
 
 function registerCreateCommand(parent: Command, template?: string): void {
   const command = parent.command("create").description("Create a schema-validated document; print its ID and path as JSON");
-  if (!template) command.requiredOption("--template <name>", "Bundled Work Management template name (e.g. work-item)");
+  if (!template) command.requiredOption("--template <name>", "Bundled template: work-item, project, plan, record, release, or milestone");
+  command.addHelpText("after", "\nSerialize creation within a project: output paths are exclusive, but ID checks are not atomic across paths.\nCreation failures are JSON on stderr; invalid CLI options use Commander diagnostics.");
   command.requiredOption("--root <dir>", "Project root")
     .requiredOption("--payload <path>", "JSON file with frontmatter and content, relative to root")
-    .requiredOption("--output <path>", "New Markdown path in the project's backlog directory")
+    .requiredOption("--output <path>", "Non-hidden Markdown filename in the project's existing backlog directory")
     .action(async opts => {
       try {
         printTaskJson(await createDocument({ template: template ?? opts.template, root: opts.root, payload: opts.payload, output: opts.output }));

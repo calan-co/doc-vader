@@ -127,7 +127,7 @@ interface GraphIndex {
   incomingByNodeId: Map<string, WorkGraphEdge[]>;
 }
 
-const DEFAULT_WORKSPACE_DIRS = ["backlog", "docs"];
+export const DEFAULT_WORKSPACE_DIRS = ["backlog", "docs"];
 const WORK_ITEM_PARENT_EDGE_TYPES = new Map<string, WorkGraphEdgeType>([
   ["part_of", "belongs_to"],
   ["belongs_to", "belongs_to"],
@@ -289,7 +289,7 @@ async function pathExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
+export async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
   if (!(await pathExists(dirPath))) {
     return [];
   }

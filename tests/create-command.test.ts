@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -25,9 +25,9 @@ function project() {
 }
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
 
-function create(root: string, command = ["create", "--template", "work-item"], dest = output) {
+function create(root: string, command = ["create", "--template", "work-item"], dest = output, input = "request.json") {
   return spawnSync(process.execPath, ["--import", "tsx", "cli/doc-vader.ts", ...command,
-    "--root", root, "--payload", "request.json", "--output", dest], { encoding: "utf8" });
+    "--root", root, "--payload", input, "--output", dest], { encoding: "utf8" });
 }
 
 it("creates a Work Item from the named template and reports its project-relative path", () => {
@@ -47,10 +47,13 @@ it("creates a Work Item from the named template and reports its project-relative
 
 it.each([
   ["id", "backlog/archive/old.md", "---\nid: wi-123\n---\nArchived item\n"],
+  ["id", "backlog/alias.md", "---\nid: work-item:123\n---\n"],
+  ["id", "docs/nested/duplicate.md", "---\nid: wi-123\n---\n"],
+  ["id", "backlog/bom.md", "\uFEFF---\r\nid: wi-123\r\n---\r\n"],
   ["path", output, "Already here\n"],
-])("rejects an existing %s without modifying it", (reason, existing, text) => {
+])("rejects an existing %s at %s without modifying it", (reason, existing, text) => {
   const root = project();
-  mkdirSync(path.join(root, "backlog/archive"));
+  mkdirSync(path.dirname(path.join(root, existing)), { recursive: true });
   writeFileSync(path.join(root, existing), text);
   const result = create(root);
   expect(result.status).toBe(1);
@@ -61,7 +64,7 @@ it.each([
 });
 
 it.each([
-  ["content", { ...payload, content: { ...payload.content, tasks: [] } }, "backlog/missing/123-example.md"],
+  ["content", { ...payload, content: { ...payload.content, tasks: [] } }, output],
   ["frontmatter", { ...payload, frontmatter: { ...payload.frontmatter, priority: "unknown" } }, output],
   ["template metadata", { ...payload, frontmatter: { ...payload.frontmatter, $content_schema: "other.json" } }, output],
   ["initial state", { ...payload, frontmatter: { ...payload.frontmatter, lifecycle: "active", status: "ready", status_reason: "approved" } }, output],
@@ -72,6 +75,76 @@ it.each([
   expect(result.status).toBe(1);
   expect(JSON.parse(result.stderr).error.code).toBe("CREATE_FAILED");
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it.each(["backlog/missing/new.md", "backlog/.draft.md"])("rejects a valid payload at %s without leaving artifacts", dest => {
+  const root = project();
+  const result = create(root, undefined, dest);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe("CREATE_FAILED");
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it.each(["relative path", "symlink"])("rejects a valid payload outside the project via %s", route => {
+  const root = project(), outside = project();
+  const external = path.join(outside, "request.json");
+  const input = route === "symlink" ? "linked.json" : path.relative(root, external);
+  if (route === "symlink") symlinkSync(external, path.join(root, input), "file");
+  const result = create(root, undefined, output, input);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe("CREATE_FAILED");
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it.each(["relative path", "symlink"])("rejects an output outside the project via %s", route => {
+  const root = project(), outside = project();
+  let dest = path.relative(root, path.join(outside, output));
+  if (route === "symlink") {
+    rmSync(path.join(root, "backlog"), { recursive: true });
+    symlinkSync(path.join(outside, "backlog"), path.join(root, "backlog"), "junction");
+    dest = output;
+  }
+  const result = create(root, undefined, dest);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe("CREATE_FAILED");
+  expect(readdirSync(path.join(outside, "backlog"))).toEqual([]);
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it("validates against the declared project's schema before falling back to packaged schemas", () => {
+  const root = project();
+  const schemaPath = "schemas/work-management/frontmatter/work-item.json";
+  const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
+  schema.allOf.push({ properties: { priority: { const: "critical" } } });
+  mkdirSync(path.dirname(path.join(root, schemaPath)), { recursive: true });
+  writeFileSync(path.join(root, schemaPath), JSON.stringify(schema));
+  const result = create(root);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining("priority") });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it("lists supported templates and the concurrent ID limitation in create help", () => {
+  const { status, stdout } = spawnSync(process.execPath, ["--import", "tsx", "cli/doc-vader.ts", "create", "--help"], { encoding: "utf8" });
+  expect(status).toBe(0);
+  for (const name of ["work-item", "project", "plan", "record", "release", "milestone"]) {
+    expect(stdout).toContain(name);
+  }
+  expect(stdout).toMatch(/serialize/i);
+});
+
+it("creates a Release from its own schema and template", () => {
+  const root = project(), dest = "backlog/release-example.md";
+  writeFileSync(path.join(root, "request.json"), JSON.stringify({
+    frontmatter: { id: "release:example", title: "Example", summary: "Publish an example", subtype: "incremental", lifecycle: "draft", status: "draft" },
+    content: { entityType: "release", releaseObjective: "Publish an example.", releaseScope: ["CLI"], readinessGates: ["Tests pass"], rolloutNotes: ["Internal only"], relationships: payload.content.relationships },
+  }));
+  const result = create(root, ["create", "--template", "release"], dest);
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({ id: "release:example", path: dest });
+  const doc = matter(readFileSync(path.join(root, dest), "utf8"));
+  expect(doc.data.$schema).toBe("schemas/work-management/frontmatter/release.json");
+  expect(doc.content).toContain("## Release Objective\n\nPublish an example.");
 });
 
 it("work create produces the canonical bytes, result, and draft lifecycle", () => {

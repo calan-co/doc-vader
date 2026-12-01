@@ -4,11 +4,18 @@ import path from "node:path";
 import matter from "gray-matter";
 import yaml from "js-yaml";
 import { TaskCommandError } from "../task/errors.js";
-import { collectBacklogMarkdownFiles, loadSchemas, PACKAGE_ROOT } from "../work-management/frontmatter-lint.js";
+import { loadSchemas, PACKAGE_ROOT } from "../work-management/frontmatter-lint.js";
+import { collectMarkdownFiles, DEFAULT_WORKSPACE_DIRS } from "../work/projection.js";
+import { canonicalizeWorkItemScopeRef } from "../work/scope-ref.js";
 import { renderTempljsTemplate } from "./render.js";
 
 type CreateOptions = { template: string; root: string; payload: string; output: string };
 const draft = { lifecycle: "draft", status: "draft", status_reason: "awaiting-approval" };
+
+function documentIdentity(id: unknown): unknown {
+  return typeof id === "string" && /^(?:wi[-:]|work-item:)/i.test(id.trim())
+    ? canonicalizeWorkItemScopeRef(id) : id;
+}
 
 export async function createDocument({ template, root, payload, output }: CreateOptions) {
   if (!/^[a-z]+(?:-[a-z]+)*$/.test(template)) throw new Error("Invalid template name");
@@ -26,7 +33,7 @@ export async function createDocument({ template, root, payload, output }: Create
   for (const [key, value] of Object.entries(fixed)) {
     if (frontmatter[key] !== value) throw new Error(`Creation requires ${key}: ${value}`);
   }
-  const { workManagementAjv } = loadSchemas(PACKAGE_ROOT);
+  const { workManagementAjv } = loadSchemas(root);
   for (const [ref, value] of [[metadata.$schema, frontmatter], [metadata.$content_schema, request.content]]) {
     const validate = workManagementAjv.getSchema(ref.replace(/^schemas|\.json$/g, ""));
     if (!validate || !validate(value)) throw new Error(`${ref}: ${workManagementAjv.errorsText(validate?.errors)}`);
@@ -37,8 +44,8 @@ export async function createDocument({ template, root, payload, output }: Create
     ? { ...content, notes: [content.notes] } : content);
   const markdown = `---\n${yaml.dump(frontmatter)}---\n\n${body}`;
   const dir = await realpath(path.dirname(path.resolve(root, output)));
-  if (dir !== path.join(root, "backlog") || path.extname(output) !== ".md") {
-    throw new Error("Output must be a Markdown file in the project's existing backlog directory");
+  if (dir !== path.join(root, "backlog") || path.extname(output) !== ".md" || path.basename(output).startsWith(".")) {
+    throw new Error("Output must be a non-hidden Markdown file in the project's existing backlog directory");
   }
   const target = path.join(dir, path.basename(output));
   const result = { id: frontmatter.id, path: `backlog/${path.basename(target)}` };
@@ -48,11 +55,19 @@ export async function createDocument({ template, root, payload, output }: Create
     });
   }
   if (existsSync(target)) collision("path");
-  for (const file of collectBacklogMarkdownFiles(dir)) {
-    const raw = await readFile(path.join(dir, file), "utf8");
-    const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
-    if (header && (yaml.load(header[1]) as { id?: unknown } | null)?.id === result.id) {
-      collision("id", `backlog/${file}`);
+  const id = documentIdentity(result.id);
+  for (const name of DEFAULT_WORKSPACE_DIRS) {
+    const workspace = path.join(root, name);
+    if (!existsSync(workspace)) continue;
+    if (await realpath(workspace) !== workspace) throw new Error(`Unexpected symlink: ${name}`);
+    for (const file of await collectMarkdownFiles(workspace)) {
+      const relative = path.relative(root, file).split(path.sep).join("/");
+      if (relative.startsWith("backlog/audit/")) continue;
+      const raw = await readFile(file, "utf8");
+      const header = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
+      if (header && documentIdentity((yaml.load(header[1]) as { id?: unknown } | null)?.id) === id) {
+        collision("id", relative);
+      }
     }
   }
   const handle = await open(target, "wx").catch(error => {
