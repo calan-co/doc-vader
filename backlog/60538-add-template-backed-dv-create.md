@@ -59,10 +59,6 @@ through the current `dv` backlog gates and creates no other Work Item.
       lifecycle transitions.
 - [ ] Focused and full validation plus independent review pass.
 
-## Relationships
-
-- `blocks`: `A Passive YAML Parsing`, `B Non-Destructive Recovery`, `C Exact SQLite Mutation Authority`, `D Git Audit Tri-State`, and all later lifecycle remediation work items to be proposed individually after F0 review.
-
 ## Draft Execution Plan
 
 1. Complete and independently review this bootstrap primitive.
