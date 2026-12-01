@@ -64,7 +64,7 @@ export async function createDocument({ template, root, payload, output }: Create
       const relative = path.relative(root, file).split(path.sep).join("/");
       if (relative.startsWith("backlog/audit/")) continue;
       const raw = await readFile(file, "utf8");
-      const header = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
+      const header = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw);
       if (header && documentIdentity((yaml.load(header[1]) as { id?: unknown } | null)?.id) === id) {
         collision("id", relative);
       }
