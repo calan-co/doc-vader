@@ -497,6 +497,61 @@ export function collectBacklogMarkdownFiles(
   return files.sort();
 }
 
+function discoverSchemaFiles(workspaceRoot: string): string[] {
+  const root = join(workspaceRoot, "schemas");
+  assertSchemaDirectoryIfPresent(root);
+  return [
+    ...collectSchemaFilesWithWorkspaceOverrides(join(root, "frontmatter"), SCHEMA_DIR),
+    ...collectSchemaFilesWithWorkspaceOverrides(join(root, "work-management"), WORK_MANAGEMENT_SCHEMA_DIR),
+  ].sort();
+}
+
+function schemaPathKey(file: string, workspaceRoot: string): string {
+  const root = isWithinPath(file, join(workspaceRoot, "schemas")) ? workspaceRoot : PACKAGE_ROOT;
+  return toPosixPath(relative(root, file));
+}
+
+// Creation has no need for the lint registry or its transition profile. Register the
+// template's exact roots, then let Ajv request their transitive dependencies locally.
+export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
+  const paths = new Map(discoverSchemaFiles(workspaceRoot).map(file => [schemaPathKey(file, workspaceRoot), file]));
+  const byPackageId = new Map<string, string>();
+  for (const [key, selected] of paths) {
+    const packaged = join(PACKAGE_ROOT, key);
+    if (!existsSync(packaged)) continue;
+    const id = parseJsonFile<Record<string, unknown>>(packaged).$id;
+    if (typeof id === "string") byPackageId.set(id, selected);
+  }
+  const ajv = new Ajv2020({ strict: false, allErrors: true, loadSchema: async ref => {
+    const file = paths.get(ref) ?? byPackageId.get(ref);
+    if (file) {
+      const schema = parseJsonFile<Record<string, unknown>>(file);
+      if (!paths.has(ref) && schema.$id !== ref) throw new Error(`Expected referenced schema ${ref} at ${file}`);
+      return schema;
+    }
+    // Project-only IDs have no declared package path. Resolve only on demand and never choose by order.
+    const matches = [];
+    for (const candidate of paths.values()) {
+      if (!isWithinPath(candidate, join(workspaceRoot, "schemas"))) continue;
+      try {
+        const schema = parseJsonFile<Record<string, unknown>>(candidate);
+        if (schema?.$id === ref) matches.push(schema);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error; // Malformed JSON cannot declare an ID.
+      }
+    }
+    if (matches.length !== 1) throw new Error(`Expected one referenced schema for ${ref}, found ${matches.length}`);
+    return matches[0];
+  } });
+  addFormats(ajv);
+  for (const ref of refs) {
+    const file = paths.get(ref);
+    if (!file) throw new Error(`Missing declared schema: ${ref}`);
+    ajv.addSchema(parseJsonFile<Record<string, unknown>>(file), ref);
+  }
+  return ajv;
+}
+
 /**
  * Load and compile JSON schemas with Ajv
  */
@@ -524,22 +579,11 @@ export function loadSchemas(workspaceRoot = process.cwd()) {
   const schemaMap = parseJsonFile<SchemaMap>(schemaMapPath);
   const supportedTypes = Object.keys(schemaMap.byType).sort();
   const workspaceSchemaRoot = join(workspaceRoot, "schemas");
-  const workspaceFrontmatterSchemaDir = join(workspaceSchemaRoot, "frontmatter");
   const workspaceWorkManagementSchemaDir = join(
     workspaceSchemaRoot,
     "work-management",
   );
-  assertSchemaDirectoryIfPresent(workspaceSchemaRoot);
-  const schemaFiles = [
-    ...collectSchemaFilesWithWorkspaceOverrides(
-      workspaceFrontmatterSchemaDir,
-      SCHEMA_DIR,
-    ),
-    ...collectSchemaFilesWithWorkspaceOverrides(
-      workspaceWorkManagementSchemaDir,
-      WORK_MANAGEMENT_SCHEMA_DIR,
-    ),
-  ].sort();
+  const schemaFiles = discoverSchemaFiles(workspaceRoot);
   const workManagementSchemas: Record<string, unknown>[] = [];
 
   for (const schemaFile of schemaFiles) {
@@ -553,8 +597,7 @@ export function loadSchemas(workspaceRoot = process.cwd()) {
     }
 
     const schema = parseJsonFile<Record<string, unknown>>(schemaFile);
-    const root = isWithinPath(schemaFile, workspaceSchemaRoot) ? workspaceRoot : PACKAGE_ROOT;
-    const ref = toPosixPath(relative(root, schemaFile));
+    const ref = schemaPathKey(schemaFile, workspaceRoot);
     // Register the selected file by path. Ajv resolves $refs at compile time and rejects ambiguous IDs.
     ajv.addSchema(schema, ref);
     workManagementAjv.addSchema(schema, ref);

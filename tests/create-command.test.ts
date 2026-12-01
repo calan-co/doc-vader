@@ -187,10 +187,7 @@ it("validates against the declared project's schema before falling back to packa
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
-it.each([
-  ["duplicate $id", "/work-management/frontmatter/work-item", "already exists"],
-  ["distinct $id", "/local/work-item", "owner"],
-])("does not let a backup shadow the declared schema (%s)", (_, declaredId, expectedError) => {
+it.each(["/work-management/frontmatter/work-item", "/local/work-item"])("validates with the declared schema %s regardless of an unrelated backup", declaredId => {
   const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
   const declared = path.join(root, ref), schema = JSON.parse(readFileSync(ref, "utf8"));
   mkdirSync(path.dirname(declared), { recursive: true });
@@ -202,7 +199,37 @@ it.each([
 
   const result = create(root, ["work", "create"]);
   expect(result.status).toBe(1);
-  expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining(expectedError) });
+  expect(JSON.parse(result.stderr).error.code).toBe("CREATE_FAILED");
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+
+  writeFileSync(path.join(root, "request.json"), JSON.stringify({
+    ...payload, frontmatter: { ...payload.frontmatter, owner: "example" },
+  }));
+  const valid = create(root, ["work", "create"]);
+  expect(valid.status, valid.stderr).toBe(0);
+  expect(matter(readFileSync(path.join(root, output), "utf8")).data.owner).toBe("example");
+  expect(JSON.parse(result.stderr).error.message).toContain("owner");
+});
+
+it("enforces referenced project support schemas and refuses an ambiguous support ID", () => {
+  const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
+  const schema = JSON.parse(readFileSync(ref, "utf8"));
+  const dir = path.join(root, "schemas/frontmatter");
+  const support = { $id: "/local/owner-policy", required: ["owner"] };
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "policy.json"), JSON.stringify(support));
+  schema.allOf.push({ $ref: support.$id });
+  mkdirSync(path.dirname(path.join(root, ref)), { recursive: true });
+  writeFileSync(path.join(root, ref), JSON.stringify(schema));
+  const invalid = create(root);
+  expect(invalid.status).toBe(1);
+  expect(JSON.parse(invalid.stderr).error.message).toContain("owner");
+
+  writeFileSync(path.join(root, "request.json"), JSON.stringify({ ...payload, frontmatter: { ...payload.frontmatter, owner: "example" } }));
+  writeFileSync(path.join(dir, "other-policy.json"), JSON.stringify({ $id: support.$id }));
+  const ambiguous = create(root);
+  expect(ambiguous.status).toBe(1);
+  expect(JSON.parse(ambiguous.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining(support.$id) });
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 

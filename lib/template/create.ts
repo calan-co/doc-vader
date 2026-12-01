@@ -3,7 +3,7 @@ import { open, readFile, realpath, unlink } from "node:fs/promises";
 import path from "node:path";
 import yaml from "js-yaml";
 import { TaskCommandError } from "../task/errors.js";
-import { loadSchemas, PACKAGE_ROOT } from "../work-management/frontmatter-lint.js";
+import { selectedSchemaRegistry, PACKAGE_ROOT } from "../work-management/frontmatter-lint.js";
 import { collectMarkdownFiles, DEFAULT_WORKSPACE_DIRS, parseDocumentFrontmatter, projectedDocumentIdentity } from "../work/projection.js";
 import { renderTempljsTemplate } from "./render.js";
 
@@ -33,10 +33,10 @@ export async function createDocument({ template, root, payload, output }: Create
   for (const [key, value] of Object.entries(fixed)) {
     if (frontmatter[key] !== value) throw new Error(`Creation requires ${key}: ${value}`);
   }
-  const { workManagementAjv } = loadSchemas(root);
+  const registry = selectedSchemaRegistry(root, [metadata.$schema, metadata.$content_schema]);
   for (const [ref, value] of [[metadata.$schema, frontmatter], [metadata.$content_schema, request.content]]) {
-    const validate = workManagementAjv.getSchema(ref);
-    if (!validate || !validate(value)) throw new Error(`${ref}: ${workManagementAjv.errorsText(validate?.errors)}`);
+    const validate = await registry.compileAsync({ $ref: ref });
+    if (!validate(value)) throw new Error(`${ref}: ${registry.errorsText(validate.errors)}`);
   }
   // The Work Item template iterates notes; its schema also accepts one string.
   const content = request.content;
