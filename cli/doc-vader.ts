@@ -76,6 +76,7 @@ import {
 } from "../lib/work-management/frontmatter-lint.js";
 import { main as runStatusReasonCompatibility } from "../lib/work-management/status-reason-compatibility.js";
 import { registerInitCommand } from "../lib/init/command.js";
+import { createDocument } from "../lib/template/create.js";
 import {
   claimWork as claimTask,
   completeWorkClaim as completeTaskClaim,
@@ -2378,12 +2379,31 @@ function registerWorkCommandSurface(surface: Command): void {
     );
 }
 
+function registerCreateCommand(parent: Command, template?: string): void {
+  const command = parent.command("create").description("Create a schema-validated document; print its ID and path as JSON");
+  if (!template) command.requiredOption("--template <name>", "Bundled Work Management template name (e.g. work-item)");
+  command.requiredOption("--root <dir>", "Project root")
+    .requiredOption("--payload <path>", "JSON file with frontmatter and content, relative to root")
+    .requiredOption("--output <path>", "New Markdown path in the project's backlog directory")
+    .action(async opts => {
+      try {
+        printTaskJson(await createDocument({ template: template ?? opts.template, root: opts.root, payload: opts.payload, output: opts.output }));
+      } catch (error) {
+        failTaskCommand(error instanceof TaskCommandError ? error : new TaskCommandError(
+          "CREATE_FAILED", error instanceof Error ? error.message : String(error),
+        ), true);
+      }
+    });
+}
+registerCreateCommand(program);
+
 const workCommand = program
   .command("work")
   .description("Work Item command surface")
   .alias("wi")
   .alias("task");
 registerWorkCommandSurface(workCommand);
+registerCreateCommand(workCommand, "work-item");
 
 // --- DOMAIN: lock ---
 const lock = program.command("lock").description("Runtime file lock commands");

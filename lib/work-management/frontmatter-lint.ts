@@ -42,7 +42,7 @@ function findPackageRoot(startDir: string): string {
   return resolve(startDir, "..", "..");
 }
 
-const PACKAGE_ROOT = findPackageRoot(SCRIPT_DIR);
+export const PACKAGE_ROOT = findPackageRoot(SCRIPT_DIR);
 const SCHEMAS_ROOT = join(PACKAGE_ROOT, "schemas");
 const SCHEMA_DIR = join(SCHEMAS_ROOT, "frontmatter");
 const WORK_MANAGEMENT_SCHEMA_DIR = join(SCHEMAS_ROOT, "work-management");
@@ -493,7 +493,7 @@ function extractUncheckedChecklistItemsFromSection(
   return uncheckedItems;
 }
 
-function collectBacklogMarkdownFiles(
+export function collectBacklogMarkdownFiles(
   dirPath: string,
   relativePrefix = "",
 ): string[] {
@@ -521,7 +521,7 @@ function collectBacklogMarkdownFiles(
 /**
  * Load and compile JSON schemas with Ajv
  */
-function loadSchemas() {
+export function loadSchemas(workspaceRoot = process.cwd()) {
   const ajv = new LegacyAjv({
     schemas: [],
     strict: false,
@@ -544,7 +544,7 @@ function loadSchemas() {
   const schemaMapPath = join(SCHEMA_DIR, "schema-map.json");
   const schemaMap = parseJsonFile<SchemaMap>(schemaMapPath);
   const supportedTypes = Object.keys(schemaMap.byType).sort();
-  const workspaceSchemaRoot = join(process.cwd(), "schemas");
+  const workspaceSchemaRoot = join(workspaceRoot, "schemas");
   const workspaceFrontmatterSchemaDir = join(workspaceSchemaRoot, "frontmatter");
   const workspaceWorkManagementSchemaDir = join(
     workspaceSchemaRoot,
