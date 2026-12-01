@@ -211,6 +211,21 @@ it.each(["/work-management/frontmatter/work-item", "/local/work-item"])("validat
   expect(JSON.parse(result.stderr).error.message).toContain("owner");
 });
 
+it("work create refuses two project declarations of a referenced package support ID", () => {
+  const root = project(), ref = "schemas/work-management/contracts/work-item-structure.json";
+  const declared = path.join(root, ref), schema = JSON.parse(readFileSync(ref, "utf8"));
+  mkdirSync(path.dirname(declared), { recursive: true });
+  writeFileSync(declared, JSON.stringify(schema));
+  const other = path.join(root, "schemas/frontmatter/other-policy.json");
+  mkdirSync(path.dirname(other), { recursive: true });
+  writeFileSync(other, JSON.stringify({ $id: schema.$id, required: ["owner"] }));
+
+  const result = create(root, ["work", "create"]);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining(`Ambiguous referenced schema ${schema.$id}`) });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
 it("enforces referenced project support schemas and refuses an ambiguous support ID", () => {
   const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
   const schema = JSON.parse(readFileSync(ref, "utf8"));

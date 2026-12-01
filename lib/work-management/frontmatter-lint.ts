@@ -516,32 +516,29 @@ function schemaPathKey(file: string, workspaceRoot: string): string {
 export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
   const paths = new Map(discoverSchemaFiles(workspaceRoot).map(file => [schemaPathKey(file, workspaceRoot), file]));
   const byPackageId = new Map<string, string>();
+  const byProjectId = new Map<string, string[]>();
   for (const [key, selected] of paths) {
+    if (isWithinPath(selected, join(workspaceRoot, "schemas"))) {
+      try {
+        const id = parseJsonFile<Record<string, unknown>>(selected)?.$id;
+        if (typeof id === "string") byProjectId.set(id, [...(byProjectId.get(id) ?? []), selected]);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error; // Malformed JSON cannot declare an ID.
+      }
+    }
     const packaged = join(PACKAGE_ROOT, key);
     if (!existsSync(packaged)) continue;
     const id = parseJsonFile<Record<string, unknown>>(packaged).$id;
     if (typeof id === "string") byPackageId.set(id, selected);
   }
   const ajv = new Ajv2020({ strict: false, allErrors: true, loadSchema: async ref => {
-    const file = paths.get(ref) ?? byPackageId.get(ref);
-    if (file) {
-      const schema = parseJsonFile<Record<string, unknown>>(file);
-      if (!paths.has(ref) && schema.$id !== ref) throw new Error(`Expected referenced schema ${ref} at ${file}`);
-      return schema;
-    }
-    // Project-only IDs have no declared package path. Resolve only on demand and never choose by order.
-    const matches = [];
-    for (const candidate of paths.values()) {
-      if (!isWithinPath(candidate, join(workspaceRoot, "schemas"))) continue;
-      try {
-        const schema = parseJsonFile<Record<string, unknown>>(candidate);
-        if (schema?.$id === ref) matches.push(schema);
-      } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error; // Malformed JSON cannot declare an ID.
-      }
-    }
-    if (matches.length !== 1) throw new Error(`Expected one referenced schema for ${ref}, found ${matches.length}`);
-    return matches[0];
+    const matches = byProjectId.get(ref) ?? [];
+    if (matches.length > 1) throw new Error(`Ambiguous referenced schema ${ref}: ${matches.join(", ")}`);
+    const file = paths.get(ref) ?? byPackageId.get(ref) ?? matches[0];
+    if (!file) throw new Error(`Missing referenced schema: ${ref}`);
+    const schema = parseJsonFile<Record<string, unknown>>(file);
+    if (!paths.has(ref) && schema.$id !== ref) throw new Error(`Expected referenced schema ${ref} at ${file}`);
+    return schema;
   } });
   addFormats(ajv);
   for (const ref of refs) {
