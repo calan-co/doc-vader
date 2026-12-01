@@ -56,13 +56,19 @@ it.each(["---", "--- ", "---yaml", "--- YML\t"])("work create detects an alias I
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
-it("ignores explicitly non-YAML frontmatter during collision checks", () => {
-  const root = project();
+it("work create refuses the Work Item already visible to graph inspect from JSON frontmatter", () => {
+  const root = project(), existing = "docs/existing.md";
   mkdirSync(path.join(root, "docs"));
-  writeFileSync(path.join(root, "docs/non-yaml.md"), '---json\n{"id":"work-item:123"}\n---\n');
+  writeFileSync(path.join(root, existing), '---json\n{"type":"work-item","id":"work-item:123","title":"Existing"}\n---\n');
+  const graph = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), path.resolve("cli/doc-vader.ts"),
+    "work", "graph", "inspect", "wi:123"], { cwd: root, encoding: "utf8" });
+  expect(graph.status, graph.stderr).toBe(0);
+  expect(JSON.parse(graph.stdout).node.source.filePath).toBe(existing);
   const result = create(root, ["work", "create"]);
-  expect(result.status, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toEqual({ id: "wi-123", path: output });
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: "CREATE_COLLISION",
+    details: { reason: "id", id: "wi-123", path: existing } } });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
 it.each([
@@ -143,6 +149,18 @@ it.each(["schemas", "schemas/work-management", "schemas/work-management/frontmat
   const result = create(root);
   expect(result.status).toBe(1);
   expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining("schema symlink") });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it.each(["directory", ...(process.platform === "win32" ? [] : ["FIFO"])])("refuses a %s at the project schema override path without writing output", kind => {
+  const root = project();
+  const override = path.join(root, "schemas/work-management/frontmatter/work-item.json");
+  mkdirSync(path.dirname(override), { recursive: true });
+  if (kind === "directory") mkdirSync(override);
+  else expect(spawnSync("mkfifo", [override]).status).toBe(0);
+  const result = create(root);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining("not a regular file") });
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 

@@ -1,11 +1,10 @@
 import { existsSync } from "node:fs";
 import { open, readFile, realpath, unlink } from "node:fs/promises";
 import path from "node:path";
-import matter from "gray-matter";
 import yaml from "js-yaml";
 import { TaskCommandError } from "../task/errors.js";
 import { loadSchemas, PACKAGE_ROOT } from "../work-management/frontmatter-lint.js";
-import { collectMarkdownFiles, DEFAULT_WORKSPACE_DIRS, projectedDocumentIdentity } from "../work/projection.js";
+import { collectMarkdownFiles, DEFAULT_WORKSPACE_DIRS, parseDocumentFrontmatter, projectedDocumentIdentity } from "../work/projection.js";
 import { renderTempljsTemplate } from "./render.js";
 
 type CreateOptions = { template: string; root: string; payload: string; output: string };
@@ -22,7 +21,7 @@ export async function createDocument({ template, root, payload, output }: Create
   if (!/^[a-z]+(?:-[a-z]+)*$/.test(template)) throw new Error("Invalid template name");
   const templatePath = path.join(PACKAGE_ROOT, ".dv/templates/reference/work-management", `${template}.md.tpl`);
   const source = await readFile(templatePath, "utf8");
-  const { data: metadata } = matter(source);
+  const { data: metadata } = parseDocumentFrontmatter(source, true);
   if (metadata.type !== template) throw new Error(`Unsupported creation template: ${template}`);
 
   root = await realpath(root);
@@ -64,10 +63,7 @@ export async function createDocument({ template, root, payload, output }: Create
     for (const file of await collectMarkdownFiles(workspace)) {
       const relative = path.relative(root, file).split(path.sep).join("/");
       if (relative.startsWith("backlog/audit/")) continue;
-      const raw = (await readFile(file, "utf8")).replace(/^\uFEFF/, "");
-      // Use projection's fence parser, but never dispatch to a non-YAML engine.
-      if (!matter.test(raw) || !["", "yaml", "yml"].includes(matter.language(raw).name.toLowerCase())) continue;
-      const data = matter(raw, {}).data;
+      const { data } = parseDocumentFrontmatter(await readFile(file, "utf8"));
       if (data && (data.id === result.id || documentIdentity(data) === id)) {
         collision("id", relative);
       }

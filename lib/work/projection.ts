@@ -312,6 +312,18 @@ export async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
   return files.sort((a, b) => toPosixPath(a).localeCompare(toPosixPath(b)));
 }
 
+export function parseDocumentFrontmatter(raw: string, yamlOnly = false) {
+  const content = raw.replace(/^\uFEFF/, "");
+  if (matter.test(content) && !content.startsWith("----")) {
+    // Never dispatch untrusted Markdown to an executable frontmatter engine.
+    const language = matter.language(content).name.toLowerCase();
+    if (!["", "yaml", "yml"].includes(language) && (yamlOnly || language !== "json")) {
+      throw new Error(`Unsupported frontmatter language: ${language}`);
+    }
+  }
+  return matter(raw, {});
+}
+
 async function readMarkdownDocuments(
   rootDir: string,
   workspaceDirs: string[],
@@ -327,7 +339,7 @@ async function readMarkdownDocuments(
       }
       const raw = await fs.readFile(filePath, "utf8");
       try {
-        const parsed = matter(raw);
+        const parsed = parseDocumentFrontmatter(raw);
         documents.push({
           filePath,
           relativePath,
@@ -338,7 +350,7 @@ async function readMarkdownDocuments(
         const detail = error instanceof Error ? error.message : String(error);
         const location = detail.match(/at line \d+, column \d+/u)?.[0];
         console.warn(
-          `[dv work] Skipped malformed frontmatter in ${relativePath}${location ? ` (${location})` : ""}. Fix the file's YAML frontmatter and rerun.`,
+          `[dv work] Skipped malformed frontmatter in ${relativePath}${location ? ` (${location})` : ""}. Fix the file's frontmatter and rerun.`,
         );
       }
     }
