@@ -90,61 +90,11 @@ interface ConsumerSeverityConfig {
 }
 
 interface AjvLike {
-  addSchema: (schema: Record<string, unknown>) => AjvLike;
   getSchema: (keyRef: string) => ValidateFunction<unknown> | undefined;
   compile: (schema: Record<string, unknown>) => ValidateFunction<unknown>;
 }
 
 const addFormats = formatsPluginModule.default as unknown as FormatsPlugin;
-
-function addSchemaIfMissing(
-  ajv: AjvLike,
-  schema: Record<string, unknown>,
-): void {
-  const schemaId = typeof schema.$id === "string" ? schema.$id : null;
-  if (schemaId && ajv.getSchema(schemaId)) {
-    return;
-  }
-
-  ajv.addSchema(schema);
-}
-
-function addSchemasWithDeferredReferences(
-  ajv: AjvLike,
-  schemas: readonly Record<string, unknown>[],
-): void {
-  const pending = [...schemas];
-  const failures = new Map<Record<string, unknown>, unknown>();
-
-  while (pending.length > 0) {
-    let addedCount = 0;
-
-    for (let index = 0; index < pending.length; ) {
-      const schema = pending[index];
-      try {
-        addSchemaIfMissing(ajv, schema);
-        pending.splice(index, 1);
-        failures.delete(schema);
-        addedCount += 1;
-      } catch (error) {
-        failures.set(schema, error);
-        index += 1;
-      }
-    }
-
-    if (addedCount === 0) {
-      const schema = pending[0];
-      const schemaId = typeof schema.$id === "string" ? schema.$id : "<unknown>";
-      const failure = failures.get(schema);
-      throw new Error(
-        `Failed to register schema '${schemaId}': ${
-          failure instanceof Error ? failure.message : String(failure)
-        }`,
-        { cause: failure },
-      );
-    }
-  }
-}
 
 function normalizeSeverity(value: unknown): Severity | null {
   return value === "error" || value === "warn" || value === "info"
@@ -590,7 +540,6 @@ export function loadSchemas(workspaceRoot = process.cwd()) {
       WORK_MANAGEMENT_SCHEMA_DIR,
     ),
   ].sort();
-  const schemasToRegister: Record<string, unknown>[] = [];
   const workManagementSchemas: Record<string, unknown>[] = [];
 
   for (const schemaFile of schemaFiles) {
@@ -604,7 +553,11 @@ export function loadSchemas(workspaceRoot = process.cwd()) {
     }
 
     const schema = parseJsonFile<Record<string, unknown>>(schemaFile);
-    schemasToRegister.push(schema);
+    const root = isWithinPath(schemaFile, workspaceSchemaRoot) ? workspaceRoot : PACKAGE_ROOT;
+    const ref = toPosixPath(relative(root, schemaFile));
+    // Register the selected file by path. Ajv resolves $refs at compile time and rejects ambiguous IDs.
+    ajv.addSchema(schema, ref);
+    workManagementAjv.addSchema(schema, ref);
     if (
       schemaFile.startsWith(WORK_MANAGEMENT_SCHEMA_DIR) ||
       schemaFile.startsWith(workspaceWorkManagementSchemaDir)
@@ -612,9 +565,6 @@ export function loadSchemas(workspaceRoot = process.cwd()) {
       workManagementSchemas.push(schema);
     }
   }
-
-  addSchemasWithDeferredReferences(ajv, schemasToRegister);
-  addSchemasWithDeferredReferences(workManagementAjv, schemasToRegister);
 
   const workspaceTransitionProfilePath = join(
     workspaceWorkManagementSchemaDir,

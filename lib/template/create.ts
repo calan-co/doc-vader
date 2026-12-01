@@ -35,7 +35,7 @@ export async function createDocument({ template, root, payload, output }: Create
   }
   const { workManagementAjv } = loadSchemas(root);
   for (const [ref, value] of [[metadata.$schema, frontmatter], [metadata.$content_schema, request.content]]) {
-    const validate = workManagementAjv.getSchema(ref.replace(/^schemas|\.json$/g, ""));
+    const validate = workManagementAjv.getSchema(ref);
     if (!validate || !validate(value)) throw new Error(`${ref}: ${workManagementAjv.errorsText(validate?.errors)}`);
   }
   // The Work Item template iterates notes; its schema also accepts one string.

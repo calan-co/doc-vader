@@ -187,6 +187,25 @@ it("validates against the declared project's schema before falling back to packa
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
+it.each([
+  ["duplicate $id", "/work-management/frontmatter/work-item", "already exists"],
+  ["distinct $id", "/local/work-item", "owner"],
+])("does not let a backup shadow the declared schema (%s)", (_, declaredId, expectedError) => {
+  const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
+  const declared = path.join(root, ref), schema = JSON.parse(readFileSync(ref, "utf8"));
+  mkdirSync(path.dirname(declared), { recursive: true });
+  mkdirSync(path.join(root, "schemas/frontmatter"), { recursive: true });
+  writeFileSync(path.join(root, "schemas/frontmatter/backup.json"), JSON.stringify(schema));
+  schema.$id = declaredId;
+  schema.allOf.push({ required: ["owner"] });
+  writeFileSync(declared, JSON.stringify(schema));
+
+  const result = create(root, ["work", "create"]);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining(expectedError) });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
 it("resolves the declared schema path using filesystem case semantics, not the listed extension", () => {
   const root = project(), schemaPath = "schemas/work-management/frontmatter/work-item.json";
   const declared = path.join(root, schemaPath);
