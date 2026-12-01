@@ -45,15 +45,24 @@ it("creates a Work Item from the named template and reports its project-relative
   expect(doc.content).toContain("- `part_of`: `project:example`");
 });
 
-it("work create detects an alias ID behind a closing fence with trailing whitespace", () => {
+it.each(["---", "--- ", "---yaml", "--- YML\t"])("work create detects an alias ID with opening fence %j and a padded closing fence", opening => {
   const root = project();
   mkdirSync(path.join(root, "docs"));
-  writeFileSync(path.join(root, "docs/existing.md"), "\uFEFF---\r\nid: work-item:123\r\n--- \r\n");
+  writeFileSync(path.join(root, "docs/existing.md"), `\uFEFF${opening}\r\nid: work-item:123\r\n--- \r\n`);
   const result = create(root, ["work", "create"], "backlog/new.md");
   expect(result.status).toBe(1);
   expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: "CREATE_COLLISION",
     details: { reason: "id", id: "wi-123", path: "docs/existing.md" } } });
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it("ignores explicitly non-YAML frontmatter during collision checks", () => {
+  const root = project();
+  mkdirSync(path.join(root, "docs"));
+  writeFileSync(path.join(root, "docs/non-yaml.md"), '---json\n{"id":"work-item:123"}\n---\n');
+  const result = create(root, ["work", "create"]);
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({ id: "wi-123", path: output });
 });
 
 it.each([

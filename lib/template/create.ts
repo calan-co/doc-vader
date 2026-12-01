@@ -63,9 +63,10 @@ export async function createDocument({ template, root, payload, output }: Create
     for (const file of await collectMarkdownFiles(workspace)) {
       const relative = path.relative(root, file).split(path.sep).join("/");
       if (relative.startsWith("backlog/audit/")) continue;
-      const raw = await readFile(file, "utf8");
-      const header = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw);
-      if (header && documentIdentity((yaml.load(header[1]) as { id?: unknown } | null)?.id) === id) {
+      const raw = (await readFile(file, "utf8")).replace(/^\uFEFF/, "");
+      // Use projection's fence parser, but never dispatch to a non-YAML engine.
+      if (!matter.test(raw) || !["", "yaml", "yml"].includes(matter.language(raw).name.toLowerCase())) continue;
+      if (documentIdentity(matter(raw, {}).data?.id) === id) {
         collision("id", relative);
       }
     }
