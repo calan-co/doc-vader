@@ -272,6 +272,30 @@ it.each([["json", ""], ["JSON", ""], ["JSON", "#"]])("work create refuses a dupl
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
+it.each([false, true])("rejects an ambiguous fragment reference to the already registered content schema (via support: %s)", viaSupport => {
+  const root = project();
+  const frontmatterPath = "schemas/work-management/frontmatter/work-item.json";
+  const contentPath = "schemas/work-management/content/work-item.json";
+  const frontmatter = JSON.parse(readFileSync(frontmatterPath, "utf8"));
+  const content = JSON.parse(readFileSync(contentPath, "utf8"));
+  content.$defs = { policy: { required: ["title"] } };
+  const policy = { $ref: `${content.$id}#/$defs/policy` };
+  const support = { $id: "/local/frontmatter-policy", allOf: [policy] };
+  frontmatter.allOf.push(viaSupport ? { $ref: support.$id } : policy);
+  for (const [file, schema] of [
+    [frontmatterPath, frontmatter], [contentPath, content], ["schemas/frontmatter/support.json", support],
+    ["schemas/frontmatter/copy.JSON", { $id: `${content.$id}#`, $defs: { policy: { required: ["owner"] } } }],
+  ] as const) {
+    mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+    writeFileSync(path.join(root, file), JSON.stringify(schema));
+  }
+
+  const result = create(root, ["work", "create"]);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining(`Ambiguous referenced schema ${content.$id}`) });
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
 it("enforces referenced project support schemas and refuses an ambiguous support ID", () => {
   const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
   const schema = JSON.parse(readFileSync(ref, "utf8"));

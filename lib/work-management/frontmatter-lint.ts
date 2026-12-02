@@ -535,11 +535,15 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
     const id = parseJsonFile<Record<string, unknown>>(packaged).$id;
     if (typeof id === "string") byPackageId.set(normalizeId(id), selected);
   }
-  const ajv = new Ajv2020({ strict: false, allErrors: true, loadSchema: async uri => {
-    const ref = normalizeId(uri);
+  function projectDependency(ref: string): string | undefined {
     const matches = byProjectId.get(ref) ?? [];
     if (matches.length > 1) throw new Error(`Ambiguous referenced schema ${ref}: ${matches.join(", ")}`);
-    const file = paths.get(ref) ?? byPackageId.get(ref) ?? matches[0];
+    return matches[0];
+  }
+  const ajv = new Ajv2020({ strict: false, allErrors: true, loadSchema: async uri => {
+    const ref = normalizeId(uri);
+    const projectFile = projectDependency(ref);
+    const file = paths.get(ref) ?? byPackageId.get(ref) ?? projectFile;
     if (!file) throw new Error(`Missing referenced schema: ${ref}`);
     const schema = parseJsonFile<Record<string, unknown>>(file);
     if (!paths.has(ref) && (typeof schema.$id !== "string" || normalizeId(schema.$id) !== ref)) {
@@ -547,6 +551,17 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
     }
     return schema;
   } });
+  // Check cross-resource references during compilation too: registered roots never reach loadSchema.
+  const resolver = ajv.opts.uriResolver;
+  ajv.opts.uriResolver = {
+    ...resolver,
+    resolve(base, ref) {
+      const resolved = resolver.resolve(base, ref);
+      const resource = resolved.split("#", 1)[0];
+      if (resource !== base.split("#", 1)[0]) projectDependency(resource);
+      return resolved;
+    },
+  };
   addFormats(ajv);
   for (const ref of refs) {
     const file = paths.get(ref);
