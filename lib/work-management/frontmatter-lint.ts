@@ -554,7 +554,7 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
     const projectFile = projectDependency(ref);
     const file = paths.get(ref) ?? byPackageId.get(ref) ?? projectFile;
     if (!file) throw new Error(`Missing referenced schema: ${ref}`);
-    const schema = parseJsonFile<Record<string, unknown>>(file);
+    const schema = readResource(file, schemaPathKey(file, workspaceRoot));
     if (!paths.has(ref) && (typeof schema.$id !== "string" || normalizeId(schema.$id) !== ref)) {
       // Ajv needs the containing document to resolve an embedded resource's own relative references.
       if (file !== projectFile) throw new Error(`Expected referenced schema ${ref} at ${file}`);
@@ -564,10 +564,17 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
     return schema;
   } });
   const resolver = ajv.opts.uriResolver;
+  function readResource(file: string, retrievalPath: string): Record<string, unknown> {
+    const schema = parseJsonFile<Record<string, unknown>>(file);
+    // Ajv uses a root $id verbatim. Give both Ajv and the index the root ID resolved
+    // against its file, so nested IDs and references inherit the same base.
+    if (typeof schema?.$id === "string") schema.$id = normalizeId(resolver.resolve(retrievalPath, schema.$id));
+    return schema;
+  }
   for (const [key, selected] of paths) {
     if (isWithinPath(selected, join(workspaceRoot, "schemas"))) {
       try {
-        indexSchemaResources(parseJsonFile(selected), key, resolver.resolve, id => {
+        indexSchemaResources(readResource(selected, key), key, resolver.resolve, id => {
           byProjectId.set(id, [...(byProjectId.get(id) ?? []), selected]);
         });
       } catch (error) {
@@ -576,8 +583,8 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
     }
     const packaged = join(PACKAGE_ROOT, key);
     if (!existsSync(packaged)) continue;
-    const id = parseJsonFile<Record<string, unknown>>(packaged).$id;
-    if (typeof id === "string") byPackageId.set(normalizeId(id), selected);
+    const id = readResource(packaged, key).$id;
+    if (typeof id === "string") byPackageId.set(id, selected);
   }
   // Only a compiled $ref looks up a resource by ID. Registering an $id or selecting
   // a template root by path is not such a lookup, even when the strings coincide.
@@ -592,7 +599,7 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
   const selected = new Map(refs.map(ref => {
     const file = paths.get(ref);
     if (!file) throw new Error(`Missing declared schema: ${ref}`);
-    const schema = parseJsonFile<Record<string, unknown>>(file);
+    const schema = readResource(file, ref);
     ajv.addSchema(schema, ref);
     return [ref, schema] as const;
   }));

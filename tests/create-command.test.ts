@@ -331,6 +331,31 @@ it.each([true, false])("checks duplicate embedded resource IDs only when referen
   }
 });
 
+it.each(["duplicate", "missing owner", "with owner"])("resolves an embedded policy relative to its bundle file: %s", scenario => {
+  const root = project(), fm = "schemas/work-management/frontmatter/work-item.json";
+  const dir = path.join(root, "schemas/frontmatter");
+  mkdirSync(path.dirname(path.join(root, fm)), { recursive: true });
+  writeFileSync(path.join(root, fm), JSON.stringify({ $ref: "../../frontmatter/policy" }));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "bundle.json"), JSON.stringify({ $id: "bundle.json", $defs: { p: { $id: "policy", required: ["owner"] } } }));
+  if (scenario === "duplicate") {
+    writeFileSync(path.join(dir, "copy.JSON"), JSON.stringify({ $defs: { p: { $id: "policy#" } } }));
+  } else if (scenario === "with owner") {
+    writeFileSync(path.join(root, "request.json"), JSON.stringify({ ...payload, frontmatter: { ...payload.frontmatter, owner: "example" } }));
+  }
+
+  const result = create(root, ["work", "create"]);
+  if (scenario === "with owner") {
+    expect(result.status, result.stderr).toBe(0);
+    expect(matter(readFileSync(path.join(root, output), "utf8")).data.owner).toBe("example");
+  } else {
+    expect(result.status, result.stderr).toBe(1);
+    const message = scenario === "duplicate" ? /Ambiguous referenced schema .*schemas\/frontmatter\/policy/ : /must have required property 'owner'/;
+    expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringMatching(message) });
+    expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+  }
+});
+
 it.each([false, true])("enforces referenced project support schemas and refuses an ambiguous support ID (embedded: %s)", embedded => {
   const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
   const schema = JSON.parse(readFileSync(ref, "utf8"));
