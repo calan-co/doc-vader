@@ -542,6 +542,8 @@ export async function auditBacklog(
   }
 
   for (const absFile of files) {
+    // Archived records stay link-resolvable, but never block active backlog work.
+    if (path.relative(options.backlogDir, absFile).replaceAll("\\", "/").startsWith("archive/")) continue;
     const rel = path.relative(options.rootDir, absFile).replaceAll("\\", "/");
     const raw = await fs.readFile(absFile, "utf8");
     let parsed;
@@ -791,9 +793,7 @@ export async function auditBacklog(
     parseErrors.length > 0 ||
     schemaViolations.length > 0 ||
     schemaLoadErrors.length > 0;
-  const hasWarnings =
-    duplicateIds.length > 0 ||
-    noInboundActive.length > 0;
+  const hasWarnings = duplicateIds.length > 0;
 
   const exitCode =
     options.failOn === "warning"
