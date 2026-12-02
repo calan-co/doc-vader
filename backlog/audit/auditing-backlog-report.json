@@ -1,0 +1,757 @@
+{
+  "generated_at": "2026-12-02T09:37:21.346Z",
+  "options": {
+    "backlogDir": "/Users/macos/dev/org/calan-co/doc-vader-worktrees/doc-vader-pi-20261202-065220811-l22pb-worktrees/doc-vader-pi-20261202-065220811-l22pb-pi-20261202-070102656-s5de2/backlog",
+    "rootDir": "/Users/macos/dev/org/calan-co/doc-vader-worktrees/doc-vader-pi-20261202-065220811-l22pb-worktrees/doc-vader-pi-20261202-065220811-l22pb-pi-20261202-070102656-s5de2",
+    "format": "json",
+    "failOn": "error",
+    "schemaMap": "schemas/frontmatter/schema-map.json",
+    "schemaMaps": [
+      "schemas/frontmatter/schema-map.json"
+    ],
+    "includeArchive": false,
+    "profile": "profiles/backlog-ci.json",
+    "profiles": [
+      "profiles/backlog-ci.json"
+    ]
+  },
+  "totals": {
+    "files": 378,
+    "duplicate_ids": 2,
+    "unresolved_wikilinks": 0,
+    "parse_errors": 0,
+    "no_inbound_active": 118,
+    "schema_violations": 0
+  },
+  "duplicate_ids": [
+    {
+      "id": "wi-60506",
+      "files": [
+        "backlog/60506-cucumber-mvp-uat.md",
+        "backlog/60506-recover-malformed-frontmatter-during-work-listing.md"
+      ]
+    },
+    {
+      "id": "wi-60517",
+      "files": [
+        "backlog/60517-adopt-organization-reusable-ci.md",
+        "backlog/60517-expired-running-runtime-claim-recovery.md"
+      ]
+    }
+  ],
+  "unresolved_wikilinks": [],
+  "parse_errors": [],
+  "no_inbound_active": [
+    {
+      "file": "backlog/implementation-plan.md",
+      "id": "roadmap-60361",
+      "status": "ready",
+      "title": "Doc-Vader Entity Governance Roadmap"
+    },
+    {
+      "file": "backlog/plans/rc-release-candidate-implementation-plan.md",
+      "id": "plan:rc-release-candidate-implementation",
+      "status": "ready",
+      "title": "Release Candidate Implementation Plan"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-228.md",
+      "id": "record:20260514-215633-wi-228",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-228"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60276.md",
+      "id": "record:20260514-215633-wi-60276",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60276"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60277.md",
+      "id": "record:20260514-215633-wi-60277",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60277"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60278.md",
+      "id": "record:20260514-215633-wi-60278",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60278"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60279.md",
+      "id": "record:20260514-215633-wi-60279",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60279"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60280.md",
+      "id": "record:20260514-215633-wi-60280",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60280"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60281.md",
+      "id": "record:20260514-215633-wi-60281",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60281"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60282.md",
+      "id": "record:20260514-215633-wi-60282",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60282"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60283.md",
+      "id": "record:20260514-215633-wi-60283",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60283"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60316.md",
+      "id": "record:20260514-215633-wi-60316",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60316"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60317.md",
+      "id": "record:20260514-215633-wi-60317",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60317"
+    },
+    {
+      "file": "backlog/records/record-20260514-215633-wi-60319.md",
+      "id": "record:20260514-215633-wi-60319",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60319"
+    },
+    {
+      "file": "backlog/records/record-20260516-103759-wi-228.md",
+      "id": "record:20260516-103759-wi-228",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-228"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-170.md",
+      "id": "record:20260518-124800-170",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-170"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-180.md",
+      "id": "record:20260518-124800-180",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-180"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-181.md",
+      "id": "record:20260518-124800-181",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-181"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-182.md",
+      "id": "record:20260518-124800-182",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-182"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-183.md",
+      "id": "record:20260518-124800-183",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-183"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-184.md",
+      "id": "record:20260518-124800-184",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-184"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-185.md",
+      "id": "record:20260518-124800-185",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-185"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-186.md",
+      "id": "record:20260518-124800-186",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-186"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-187.md",
+      "id": "record:20260518-124800-187",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-187"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-188.md",
+      "id": "record:20260518-124800-188",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-188"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-189.md",
+      "id": "record:20260518-124800-189",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-189"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-190.md",
+      "id": "record:20260518-124800-190",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-190"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-191.md",
+      "id": "record:20260518-124800-191",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-191"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-192.md",
+      "id": "record:20260518-124800-192",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-192"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-209.md",
+      "id": "record:20260518-124800-209",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-209"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-211.md",
+      "id": "record:20260518-124800-211",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-211"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-212.md",
+      "id": "record:20260518-124800-212",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-212"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-213.md",
+      "id": "record:20260518-124800-213",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-213"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-214.md",
+      "id": "record:20260518-124800-214",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-214"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-215.md",
+      "id": "record:20260518-124800-215",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-215"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-216.md",
+      "id": "record:20260518-124800-216",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-216"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-217.md",
+      "id": "record:20260518-124800-217",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-217"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-218.md",
+      "id": "record:20260518-124800-218",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-218"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-219.md",
+      "id": "record:20260518-124800-219",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-219"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-220.md",
+      "id": "record:20260518-124800-220",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-220"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-221.md",
+      "id": "record:20260518-124800-221",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-221"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-222.md",
+      "id": "record:20260518-124800-222",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-222"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-223.md",
+      "id": "record:20260518-124800-223",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-223"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-224.md",
+      "id": "record:20260518-124800-224",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-224"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-225.md",
+      "id": "record:20260518-124800-225",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-225"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-226.md",
+      "id": "record:20260518-124800-226",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-226"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-227.md",
+      "id": "record:20260518-124800-227",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-227"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-228.md",
+      "id": "record:20260518-124800-228",
+      "status": "ready",
+      "title": "Backlog evidence for wi-228"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-229.md",
+      "id": "record:20260518-124800-229",
+      "status": "ready",
+      "title": "Backlog evidence for wi-229"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-230.md",
+      "id": "record:20260518-124800-230",
+      "status": "ready",
+      "title": "Backlog evidence for wi-230"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-231.md",
+      "id": "record:20260518-124800-231",
+      "status": "ready",
+      "title": "Backlog evidence for wi-231"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-232.md",
+      "id": "record:20260518-124800-232",
+      "status": "ready",
+      "title": "Backlog evidence for wi-232"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-233.md",
+      "id": "record:20260518-124800-233",
+      "status": "ready",
+      "title": "Backlog evidence for wi-233"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-234.md",
+      "id": "record:20260518-124800-234",
+      "status": "ready",
+      "title": "Backlog evidence for wi-234"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-235.md",
+      "id": "record:20260518-124800-235",
+      "status": "ready",
+      "title": "Backlog evidence for wi-235"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-236.md",
+      "id": "record:20260518-124800-236",
+      "status": "ready",
+      "title": "Backlog evidence for wi-236"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-52469.md",
+      "id": "record:20260518-124800-52469",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-52469"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60275.md",
+      "id": "record:20260518-124800-60275",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60275"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60284.md",
+      "id": "record:20260518-124800-60284",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60284"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60286.md",
+      "id": "record:20260518-124800-60286",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60286"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60287.md",
+      "id": "record:20260518-124800-60287",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60287"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60288.md",
+      "id": "record:20260518-124800-60288",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60288"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60289.md",
+      "id": "record:20260518-124800-60289",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60289"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60290.md",
+      "id": "record:20260518-124800-60290",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60290"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60291.md",
+      "id": "record:20260518-124800-60291",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60291"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60292.md",
+      "id": "record:20260518-124800-60292",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60292"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60293.md",
+      "id": "record:20260518-124800-60293",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60293"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60294.md",
+      "id": "record:20260518-124800-60294",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60294"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60295.md",
+      "id": "record:20260518-124800-60295",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60295"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60296.md",
+      "id": "record:20260518-124800-60296",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60296"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60297.md",
+      "id": "record:20260518-124800-60297",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60297"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60298.md",
+      "id": "record:20260518-124800-60298",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60298"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60315.md",
+      "id": "record:20260518-124800-60315",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60315"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60321.md",
+      "id": "record:20260518-124800-60321",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60321"
+    },
+    {
+      "file": "backlog/records/record-20260518-124800-60322.md",
+      "id": "record:20260518-124800-60322",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60322"
+    },
+    {
+      "file": "backlog/records/record-20260610-202104-60324.md",
+      "id": "record:20260610-202104-60324",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60324"
+    },
+    {
+      "file": "backlog/records/record-20260610-202104-60325.md",
+      "id": "record:20260610-202104-60325",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60325"
+    },
+    {
+      "file": "backlog/records/record-20260610-202104-60326.md",
+      "id": "record:20260610-202104-60326",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60326"
+    },
+    {
+      "file": "backlog/records/record-20260610-202104-60327.md",
+      "id": "record:20260610-202104-60327",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60327"
+    },
+    {
+      "file": "backlog/records/record-20260610-202104-60328.md",
+      "id": "record:20260610-202104-60328",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60328"
+    },
+    {
+      "file": "backlog/records/record-20260610-202104-60329.md",
+      "id": "record:20260610-202104-60329",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60329"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-213.md",
+      "id": "record:20260612-hitl-213",
+      "status": "ready",
+      "title": "HITL unblock action for wi-213"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-214.md",
+      "id": "record:20260612-hitl-214",
+      "status": "ready",
+      "title": "HITL unblock action for wi-214"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-215.md",
+      "id": "record:20260612-hitl-215",
+      "status": "ready",
+      "title": "HITL unblock action for wi-215"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-217.md",
+      "id": "record:20260612-hitl-217",
+      "status": "ready",
+      "title": "HITL unblock action for wi-217"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-219.md",
+      "id": "record:20260612-hitl-219",
+      "status": "ready",
+      "title": "HITL unblock action for wi-219"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-220.md",
+      "id": "record:20260612-hitl-220",
+      "status": "ready",
+      "title": "HITL unblock action for wi-220"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-221.md",
+      "id": "record:20260612-hitl-221",
+      "status": "ready",
+      "title": "HITL unblock action for wi-221"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-222.md",
+      "id": "record:20260612-hitl-222",
+      "status": "ready",
+      "title": "HITL unblock action for wi-222"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-223.md",
+      "id": "record:20260612-hitl-223",
+      "status": "ready",
+      "title": "HITL unblock action for wi-223"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-224.md",
+      "id": "record:20260612-hitl-224",
+      "status": "ready",
+      "title": "HITL unblock action for wi-224"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-226.md",
+      "id": "record:20260612-hitl-226",
+      "status": "ready",
+      "title": "HITL unblock action for wi-226"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-230.md",
+      "id": "record:20260612-hitl-230",
+      "status": "ready",
+      "title": "HITL unblock action for wi-230"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-232.md",
+      "id": "record:20260612-hitl-232",
+      "status": "ready",
+      "title": "HITL unblock action for wi-232"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-233.md",
+      "id": "record:20260612-hitl-233",
+      "status": "ready",
+      "title": "HITL unblock action for wi-233"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-234.md",
+      "id": "record:20260612-hitl-234",
+      "status": "ready",
+      "title": "HITL unblock action for wi-234"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-60275.md",
+      "id": "record:20260612-hitl-60275",
+      "status": "ready",
+      "title": "HITL unblock action for wi-60275"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-60297.md",
+      "id": "record:20260612-hitl-60297",
+      "status": "ready",
+      "title": "HITL unblock action for wi-60297"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-60298.md",
+      "id": "record:20260612-hitl-60298",
+      "status": "ready",
+      "title": "HITL unblock action for wi-60298"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-60324.md",
+      "id": "record:20260612-hitl-60324",
+      "status": "ready",
+      "title": "HITL unblock action for wi-60324"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-60327.md",
+      "id": "record:20260612-hitl-60327",
+      "status": "ready",
+      "title": "HITL unblock action for wi-60327"
+    },
+    {
+      "file": "backlog/records/record-20260612-hitl-60329.md",
+      "id": "record:20260612-hitl-60329",
+      "status": "ready",
+      "title": "HITL unblock action for wi-60329"
+    },
+    {
+      "file": "backlog/records/record-20260614-164457-60341.md",
+      "id": "record:20260614-164457-60341",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60341"
+    },
+    {
+      "file": "backlog/records/record-20260616-043441-60347.md",
+      "id": "record:20260616-043441-60347",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60347"
+    },
+    {
+      "file": "backlog/records/record-20260616-043441-60354.md",
+      "id": "record:20260616-043441-60354",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60354"
+    },
+    {
+      "file": "backlog/records/record-20260616-043441-60355.md",
+      "id": "record:20260616-043441-60355",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60355"
+    },
+    {
+      "file": "backlog/records/record-20260616-043441-60356.md",
+      "id": "record:20260616-043441-60356",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60356"
+    },
+    {
+      "file": "backlog/records/record-20260616-043441-60357.md",
+      "id": "record:20260616-043441-60357",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60357"
+    },
+    {
+      "file": "backlog/records/record-20260616-043441-60358.md",
+      "id": "record:20260616-043441-60358",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60358"
+    },
+    {
+      "file": "backlog/records/record-20260621-020905-60368.md",
+      "id": "record:wi-60368-validation",
+      "status": "ready",
+      "title": "Sandcastle task validation passed for wi-60368"
+    },
+    {
+      "file": "backlog/records/record-20260621-021458-60368.md",
+      "id": "record:wi-60368-validation-20260621-021458",
+      "status": "ready",
+      "title": "Sandcastle task validation passed for wi-60368"
+    },
+    {
+      "file": "backlog/records/record-20260621-021958-60368.md",
+      "id": "record:wi-60368-validation-021958",
+      "status": "ready",
+      "title": "Sandcastle task validation note for wi-60368"
+    },
+    {
+      "file": "backlog/records/record-20260702-034230-60421.md",
+      "id": "record:20260702-034230-60421",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60421"
+    },
+    {
+      "file": "backlog/records/record-20260702-034230-60422.md",
+      "id": "record:20260702-034230-60422",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60422"
+    },
+    {
+      "file": "backlog/records/record-20260702-034230-60423.md",
+      "id": "record:20260702-034230-60423",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60423"
+    },
+    {
+      "file": "backlog/records/record-20261014-044753-60507.md",
+      "id": "record:20261014-044753-60507",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60507"
+    },
+    {
+      "file": "backlog/records/record-wi-60285-ci-25909141012.md",
+      "id": "record:wi-60285-ci-25909141012",
+      "status": "ready",
+      "title": "CI result for wi-60285"
+    },
+    {
+      "file": "backlog/records/record-wi-60285-ci-25926702888.md",
+      "id": "record:wi-60285-ci-25926702888",
+      "status": "ready",
+      "title": "CI result for wi-60285"
+    }
+  ],
+  "schema_violations": [],
+  "schema_load_errors": [],
+  "exit_code": 0
+}

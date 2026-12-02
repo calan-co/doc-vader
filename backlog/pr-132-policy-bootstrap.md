@@ -15,8 +15,8 @@ links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/132
   evidence:
-    - https://github.com/calan-co/doc-vader/actions/runs/46822590581
-    - https://github.com/calan-co/doc-vader/actions/runs/46822586858
+    - https://github.com/calan-co/doc-vader/commit/d7c46caaf7da1ca8a7dcd4a64d40d884f96721ae
+    - https://github.com/calan-co/doc-vader/commit/7c741d9b4bbfda44fb520925dea549ac3723bd84
 tags:
   - bootstrap
   - backlog
@@ -60,7 +60,8 @@ canonical PR attribution.
 ## Evidence
 
 - 2026-12-02: Closed as completed with evidence in backlog/audit/auditing-backlog-report.json.
-- The linked CI and trusted merge-gate results demonstrate the sole prior
-  blocker: missing canonical PR attribution.
+- The linked implementation and bootstrap commits document the policy change and
+  its required canonical PR attribution; failed prior-head CI runs are not used
+  as evidence.
 - The coordinator ledger records the user-authorized bootstrap exception,
   scope, and rationale.
