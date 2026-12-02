@@ -257,14 +257,14 @@ it.each(["/work-management/frontmatter/work-item", "/local/work-item"])("validat
   expect(JSON.parse(result.stderr).error.message).toContain("owner");
 });
 
-it.each(["json", "JSON"])("work create refuses a duplicate referenced support ID in other-policy.%s", extension => {
+it.each([["json", ""], ["JSON", ""], ["JSON", "#"]])("work create refuses a duplicate referenced support ID in other-policy.%s (fragment %j)", (extension, fragment) => {
   const root = project(), ref = "schemas/work-management/contracts/work-item-structure.json";
   const declared = path.join(root, ref), schema = JSON.parse(readFileSync(ref, "utf8"));
   mkdirSync(path.dirname(declared), { recursive: true });
   writeFileSync(declared, JSON.stringify(schema));
   const other = path.join(root, `schemas/frontmatter/other-policy.${extension}`);
   mkdirSync(path.dirname(other), { recursive: true });
-  writeFileSync(other, JSON.stringify({ $id: schema.$id, required: ["owner"] }));
+  writeFileSync(other, JSON.stringify({ $id: schema.$id + fragment, required: ["owner"] }));
 
   const result = create(root, ["work", "create"]);
   expect(result.status).toBe(1);
@@ -276,21 +276,22 @@ it("enforces referenced project support schemas and refuses an ambiguous support
   const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
   const schema = JSON.parse(readFileSync(ref, "utf8"));
   const dir = path.join(root, "schemas/frontmatter");
-  const support = { $id: "/local/owner-policy", required: ["owner"] };
+  const supportId = "/local/owner-policy";
+  const support = { $id: `${supportId}#`, required: ["owner"] };
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "policy.json"), JSON.stringify(support));
-  schema.allOf.push({ $ref: support.$id });
+  schema.allOf.push({ $ref: supportId });
   mkdirSync(path.dirname(path.join(root, ref)), { recursive: true });
   writeFileSync(path.join(root, ref), JSON.stringify(schema));
   const invalid = create(root);
   expect(invalid.status).toBe(1);
-  expect(JSON.parse(invalid.stderr).error.message).toContain("owner");
+  expect(JSON.parse(invalid.stderr).error.message).toContain("must have required property 'owner'");
 
   writeFileSync(path.join(root, "request.json"), JSON.stringify({ ...payload, frontmatter: { ...payload.frontmatter, owner: "example" } }));
-  writeFileSync(path.join(dir, "other-policy.json"), JSON.stringify({ $id: support.$id }));
+  writeFileSync(path.join(dir, "other-policy.json"), JSON.stringify({ $id: supportId }));
   const ambiguous = create(root);
   expect(ambiguous.status).toBe(1);
-  expect(JSON.parse(ambiguous.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining(support.$id) });
+  expect(JSON.parse(ambiguous.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining(`Ambiguous referenced schema ${supportId}`) });
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 

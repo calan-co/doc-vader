@@ -13,6 +13,7 @@ import yaml from "js-yaml";
 import { Ajv as LegacyAjv } from "ajv";
 import type { ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { normalizeId } from "ajv/dist/compile/resolve.js";
 import * as formatsPluginModule from "ajv-formats";
 import type { FormatsPlugin } from "ajv-formats";
 import { fileURLToPath } from "node:url";
@@ -521,7 +522,10 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
     if (isWithinPath(selected, join(workspaceRoot, "schemas"))) {
       try {
         const id = parseJsonFile<Record<string, unknown>>(selected)?.$id;
-        if (typeof id === "string") byProjectId.set(id, [...(byProjectId.get(id) ?? []), selected]);
+        if (typeof id === "string") {
+          const resourceId = normalizeId(id);
+          byProjectId.set(resourceId, [...(byProjectId.get(resourceId) ?? []), selected]);
+        }
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error; // Malformed JSON cannot declare an ID.
       }
@@ -529,15 +533,18 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
     const packaged = join(PACKAGE_ROOT, key);
     if (!existsSync(packaged)) continue;
     const id = parseJsonFile<Record<string, unknown>>(packaged).$id;
-    if (typeof id === "string") byPackageId.set(id, selected);
+    if (typeof id === "string") byPackageId.set(normalizeId(id), selected);
   }
-  const ajv = new Ajv2020({ strict: false, allErrors: true, loadSchema: async ref => {
+  const ajv = new Ajv2020({ strict: false, allErrors: true, loadSchema: async uri => {
+    const ref = normalizeId(uri);
     const matches = byProjectId.get(ref) ?? [];
     if (matches.length > 1) throw new Error(`Ambiguous referenced schema ${ref}: ${matches.join(", ")}`);
     const file = paths.get(ref) ?? byPackageId.get(ref) ?? matches[0];
     if (!file) throw new Error(`Missing referenced schema: ${ref}`);
     const schema = parseJsonFile<Record<string, unknown>>(file);
-    if (!paths.has(ref) && schema.$id !== ref) throw new Error(`Expected referenced schema ${ref} at ${file}`);
+    if (!paths.has(ref) && (typeof schema.$id !== "string" || normalizeId(schema.$id) !== ref)) {
+      throw new Error(`Expected referenced schema ${ref} at ${file}`);
+    }
     return schema;
   } });
   addFormats(ajv);
