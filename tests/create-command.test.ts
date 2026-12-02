@@ -43,6 +43,21 @@ it("creates a Work Item from the named template and reports its project-relative
   expect(doc.content).toContain("- [x] Write the example");
   expect(doc.content).toContain("- [ ] Review the example");
   expect(doc.content).toContain("- `part_of`: `project:example`");
+  expect(doc.content).not.toContain("## References");
+});
+
+it("work create renders optional references allowed by the project content schema", () => {
+  const root = project(), ref = "schemas/work-management/content/work-item.json";
+  const schema = JSON.parse(readFileSync(ref, "utf8"));
+  schema.properties.links = { $ref: "/work-management/support/common#/$defs/workItemLinks" };
+  mkdirSync(path.dirname(path.join(root, ref)), { recursive: true });
+  writeFileSync(path.join(root, ref), JSON.stringify(schema));
+  writeFileSync(path.join(root, "request.json"), JSON.stringify({
+    ...payload, content: { ...payload.content, links: { reference: ["https://example.org/spec"] } },
+  }));
+  const result = create(root, ["work", "create"]);
+  expect(result.status, result.stderr).toBe(0);
+  expect(matter(readFileSync(path.join(root, output), "utf8")).content).toContain("## References\n\n- https://example.org/spec");
 });
 
 it.each(["---", "--- ", "---yaml", "--- YML\t"])("work create detects an alias ID with opening fence %j and a padded closing fence", opening => {

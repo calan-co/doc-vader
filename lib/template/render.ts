@@ -68,6 +68,8 @@ function evaluateIfExpression(
   context: RenderContext,
   expression: string,
 ): boolean {
+  const terms = expression.split("&&");
+  if (terms.length > 1) return terms.every(term => evaluateIfExpression(context, term.trim()));
   const typeCheck = expression.match(/^(.+?)\s*\|\s*type\s*==\s*"([^"]+)"$/);
   if (typeCheck) {
     const value = lookup(context, typeCheck[1] ?? "");
