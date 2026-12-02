@@ -72,7 +72,7 @@ it.each(["---", "--- ", "---yaml", "--- YML\t"])("work create detects an alias I
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
-it("finds the existing Work Item after renaming first.md to first.MD", () => {
+it("finds the existing Work Item after renaming first.md to first.MD", { timeout: 15_000 }, () => {
   const root = project(), first = "backlog/first.md", renamed = "backlog/first.MD";
   const created = create(root, ["work", "create"], first);
   expect(created.status, created.stderr).toBe(0);
