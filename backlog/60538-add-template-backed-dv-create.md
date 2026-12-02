@@ -5,9 +5,9 @@ title: Add Template Backed DV Create
 summary: Add a minimal schema and template backed document creation primitive with a Work Item convenience alias.
 type: work-item
 subtype: task
-lifecycle: draft
-status: draft
-status_reason: awaiting-approval
+lifecycle: active
+status: running
+status_reason: review
 priority: critical
 tags:
   - cli
@@ -39,25 +39,25 @@ through the current `dv` backlog gates and creates no other Work Item.
 
 ## Tasks
 
-- [ ] Confirm public CLI seams and creation request contract.
-- [ ] Add focused failing CLI tests for valid creation, collisions, invalid
+- [x] Confirm public CLI seams and creation request contract.
+- [x] Add focused failing CLI tests for valid creation, collisions, invalid
       template input, and no partial file on failure.
-- [ ] Implement the smallest template/schema-backed primitive.
-- [ ] Add `dv work create` as a delegation-only alias.
-- [ ] Validate focused and broad CLI/backlog suites and obtain independent
+- [x] Implement the smallest template/schema-backed primitive.
+- [x] Add `dv work create` as a delegation-only alias.
+- [x] Validate focused and broad CLI/backlog suites and obtain independent
       exact-head review.
 
 ## Acceptance Criteria
 
-- [ ] `dv create` creates only documents that satisfy the selected template and
+- [x] `dv create` creates only documents that satisfy the selected template and
       schema.
-- [ ] `dv work create` delegates to `dv create` without divergent behavior.
-- [ ] Existing ID/path collisions fail with a stable machine-readable result
+- [x] `dv work create` delegates to `dv create` without divergent behavior.
+- [x] Existing ID/path collisions fail with a stable machine-readable result
       and do not overwrite files.
-- [ ] Invalid inputs leave no partial file or directory.
-- [ ] New Work Items have the declared draft defaults and require separate
+- [x] Invalid inputs leave no partial file or directory.
+- [x] New Work Items have the declared draft defaults and require separate
       lifecycle transitions.
-- [ ] Focused and full validation plus independent review pass.
+- [x] Focused and full validation plus independent review pass.
 
 ## Draft Execution Plan
 
