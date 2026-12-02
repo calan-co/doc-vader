@@ -136,7 +136,7 @@ it.each([
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
-it.each(["backlog/missing/new.md", "backlog/.draft.md"])("rejects a valid payload at %s without leaving artifacts", dest => {
+it.each(["backlog/missing/new.md", "backlog/.draft.md", "backlog/new.md/", "backlog/new.md\\"])("rejects a valid payload at %s without leaving artifacts", dest => {
   const root = project();
   const result = create(root, undefined, dest);
   expect(result.status).toBe(1);

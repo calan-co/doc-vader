@@ -45,6 +45,7 @@ export async function createDocument({ template, root, payload, output }: Create
   const body = renderTempljsTemplate(source, template === "work-item" && typeof content.notes === "string"
     ? { ...content, notes: [content.notes] } : content);
   const markdown = `---\n${yaml.dump(frontmatter, { forceQuotes: true })}---\n\n${body}`;
+  if (output.endsWith("/") || output.endsWith(path.sep)) throw new Error("Output must not end in a path separator");
   const dir = await realpath(path.dirname(path.resolve(root, output)));
   if (dir !== path.join(root, "backlog") || path.extname(output) !== ".md" || path.basename(output).startsWith(".")) {
     throw new Error("Output must be a non-hidden Markdown file in the project's existing backlog directory");
