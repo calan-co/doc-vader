@@ -6,12 +6,16 @@ summary: Add a minimal schema and template backed document creation primitive wi
 type: work-item
 subtype: task
 lifecycle: active
-status: running
-status_reason: review
+status: completed
+status_reason: completed
+completed_date: '2026-12-02'
 priority: critical
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/133
+  evidence:
+    - https://github.com/calan-co/doc-vader/commit/93d9defe80a59099581a5ee1c14be0d422ed3053
+    - https://github.com/calan-co/doc-vader/actions/runs/46987851691/job/143846567799
 tags:
   - cli
   - governance
@@ -71,3 +75,11 @@ through the current `dv` backlog gates and creates no other Work Item.
    its dependency successor.
 4. Keep the unverified recovery-lock defect separate until its canonical
    allocation and fixture authorization are supplied.
+
+## Notes
+
+- 2026-12-02: The user authorized a manual transition for this item only:
+  PR #133 requires completion before the planned `dv work set` command exists.
+  The evidence links identify the implementation and the passing Node 24 Ubuntu
+  test job at `a84cf0da`. Node 22 Ubuntu timed out at that head. PR #133 still
+  requires passing checks and independent review of its exact head before merge.
