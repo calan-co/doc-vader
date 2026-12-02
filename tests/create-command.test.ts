@@ -38,7 +38,7 @@ it("creates a Work Item from the named template and reports its project-relative
   const doc = matter(readFileSync(path.join(root, output), "utf8"));
   expect(doc.data).toMatchObject({ ...payload.frontmatter, type: "work-item",
     $schema: "schemas/work-management/frontmatter/work-item.json" });
-  expect(doc.content).toContain("## Goal\n\nCreate an example.");
+  expect(doc.content.replaceAll("\r\n", "\n")).toContain("## Goal\n\nCreate an example.");
   expect(doc.content).toContain("Keep this note.");
   expect(doc.content).toContain("- [x] Write the example");
   expect(doc.content).toContain("- [ ] Review the example");
@@ -57,7 +57,8 @@ it("work create renders optional references allowed by the project content schem
   }));
   const result = create(root, ["work", "create"]);
   expect(result.status, result.stderr).toBe(0);
-  expect(matter(readFileSync(path.join(root, output), "utf8")).content).toContain("## References\n\n- https://example.org/spec");
+  const doc = matter(readFileSync(path.join(root, output), "utf8"));
+  expect(doc.content.replaceAll("\r\n", "\n")).toContain("## References\n\n- https://example.org/spec");
 });
 
 it.each(["---", "--- ", "---yaml", "--- YML\t"])("work create detects an alias ID with opening fence %j and a padded closing fence", opening => {
@@ -448,7 +449,7 @@ it("creates a Release from its own schema and template", () => {
   expect(JSON.parse(result.stdout)).toEqual({ id: "release:example", path: dest });
   const doc = matter(readFileSync(path.join(root, dest), "utf8"));
   expect(doc.data.$schema).toBe("schemas/work-management/frontmatter/release.json");
-  expect(doc.content).toContain("## Release Objective\n\nPublish an example.");
+  expect(doc.content.replaceAll("\r\n", "\n")).toContain("## Release Objective\n\nPublish an example.");
 });
 
 it("work create produces the canonical bytes, result, and draft lifecycle", () => {
