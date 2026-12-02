@@ -35,7 +35,7 @@ export async function createDocument({ template, root, payload, output }: Create
   }
   const registry = selectedSchemaRegistry(root, [metadata.$schema, metadata.$content_schema]);
   for (const [ref, value] of [[metadata.$schema, frontmatter], [metadata.$content_schema, request.content]]) {
-    const validate = await registry.compileAsync({ $ref: ref });
+    const validate = await registry.compileSelected(ref);
     if (!validate(value)) throw new Error(`${ref}: ${registry.errorsText(validate.errors)}`);
   }
   const id = projectedDocumentIdentity(frontmatter)?.nodeId;

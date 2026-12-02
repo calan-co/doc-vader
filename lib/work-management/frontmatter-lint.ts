@@ -512,29 +512,38 @@ function schemaPathKey(file: string, workspaceRoot: string): string {
   return toPosixPath(relative(root, file));
 }
 
+// Walk schema-valued keywords only: IDs inside examples, defaults or const are data.
+function indexSchemaResources(
+  node: unknown, base: string, resolveId: (base: string, id: string) => string, record: (id: string) => void, root = true,
+) {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return;
+  const schema = node as Record<string, unknown>;
+  if (typeof schema.$id === "string") {
+    base = normalizeId(root ? schema.$id : resolveId(base, schema.$id));
+    record(base);
+  }
+  const visit = (child: unknown) => indexSchemaResources(child, base, resolveId, record, false);
+  for (const [key, value] of Object.entries(schema)) {
+    switch (key) {
+      case "$defs": case "definitions": case "properties": case "patternProperties": case "dependentSchemas": case "dependencies":
+        if (value && typeof value === "object") Object.values(value).forEach(visit);
+        break;
+      case "allOf": case "oneOf": case "anyOf": case "prefixItems": case "items":
+        if (Array.isArray(value)) value.forEach(visit); else visit(value);
+        break;
+      case "not": case "if": case "then": case "else": case "contains": case "additionalProperties": case "propertyNames":
+      case "unevaluatedProperties": case "unevaluatedItems": case "additionalItems": case "contentSchema":
+        visit(value);
+    }
+  }
+}
+
 // Creation has no need for the lint registry or its transition profile. Register the
 // template's exact roots, then let Ajv request their transitive dependencies locally.
 export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
   const paths = new Map(discoverSchemaFiles(workspaceRoot).map(file => [schemaPathKey(file, workspaceRoot), file]));
   const byPackageId = new Map<string, string>();
   const byProjectId = new Map<string, string[]>();
-  for (const [key, selected] of paths) {
-    if (isWithinPath(selected, join(workspaceRoot, "schemas"))) {
-      try {
-        const id = parseJsonFile<Record<string, unknown>>(selected)?.$id;
-        if (typeof id === "string") {
-          const resourceId = normalizeId(id);
-          byProjectId.set(resourceId, [...(byProjectId.get(resourceId) ?? []), selected]);
-        }
-      } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error; // Malformed JSON cannot declare an ID.
-      }
-    }
-    const packaged = join(PACKAGE_ROOT, key);
-    if (!existsSync(packaged)) continue;
-    const id = parseJsonFile<Record<string, unknown>>(packaged).$id;
-    if (typeof id === "string") byPackageId.set(normalizeId(id), selected);
-  }
   function projectDependency(ref: string): string | undefined {
     const matches = byProjectId.get(ref) ?? [];
     if (matches.length > 1) throw new Error(`Ambiguous referenced schema ${ref}: ${matches.join(", ")}`);
@@ -547,28 +556,54 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
     if (!file) throw new Error(`Missing referenced schema: ${ref}`);
     const schema = parseJsonFile<Record<string, unknown>>(file);
     if (!paths.has(ref) && (typeof schema.$id !== "string" || normalizeId(schema.$id) !== ref)) {
-      throw new Error(`Expected referenced schema ${ref} at ${file}`);
+      // Ajv needs the containing document to resolve an embedded resource's own relative references.
+      if (file !== projectFile) throw new Error(`Expected referenced schema ${ref} at ${file}`);
+      ajv.addSchema(schema, schemaPathKey(file, workspaceRoot));
+      if (!ajv.refs[ref]) throw new Error(`Expected referenced schema ${ref} at ${file}`);
     }
     return schema;
   } });
-  // Check cross-resource references during compilation too: registered roots never reach loadSchema.
   const resolver = ajv.opts.uriResolver;
-  ajv.opts.uriResolver = {
-    ...resolver,
-    resolve(base, ref) {
-      const resolved = resolver.resolve(base, ref);
-      const resource = resolved.split("#", 1)[0];
-      if (resource !== base.split("#", 1)[0]) projectDependency(resource);
-      return resolved;
-    },
-  };
+  for (const [key, selected] of paths) {
+    if (isWithinPath(selected, join(workspaceRoot, "schemas"))) {
+      try {
+        indexSchemaResources(parseJsonFile(selected), key, resolver.resolve, id => {
+          byProjectId.set(id, [...(byProjectId.get(id) ?? []), selected]);
+        });
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error; // Malformed JSON cannot declare an ID.
+      }
+    }
+    const packaged = join(PACKAGE_ROOT, key);
+    if (!existsSync(packaged)) continue;
+    const id = parseJsonFile<Record<string, unknown>>(packaged).$id;
+    if (typeof id === "string") byPackageId.set(normalizeId(id), selected);
+  }
+  // Only a compiled $ref looks up a resource by ID. Registering an $id or selecting
+  // a template root by path is not such a lookup, even when the strings coincide.
+  const refKeyword = ajv.getKeyword("$ref");
+  if (typeof refKeyword !== "object" || !("code" in refKeyword)) throw new Error("Missing Ajv $ref keyword");
+  ajv.removeKeyword("$ref").addKeyword({ ...refKeyword, code(context) {
+    const ref: string = context.schema;
+    if (ref && !ref.startsWith("#")) projectDependency(resolver.resolve(context.it.baseId, ref).split("#", 1)[0]);
+    refKeyword.code(context);
+  } });
   addFormats(ajv);
-  for (const ref of refs) {
+  const selected = new Map(refs.map(ref => {
     const file = paths.get(ref);
     if (!file) throw new Error(`Missing declared schema: ${ref}`);
-    ajv.addSchema(parseJsonFile<Record<string, unknown>>(file), ref);
-  }
-  return ajv;
+    const schema = parseJsonFile<Record<string, unknown>>(file);
+    ajv.addSchema(schema, ref);
+    return [ref, schema] as const;
+  }));
+  return {
+    compileSelected(ref: string) {
+      const schema = selected.get(ref);
+      if (!schema) throw new Error(`Missing declared schema: ${ref}`);
+      return ajv.compileAsync(schema);
+    },
+    errorsText: ajv.errorsText.bind(ajv),
+  };
 }
 
 /**

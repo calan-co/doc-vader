@@ -257,6 +257,19 @@ it.each(["/work-management/frontmatter/work-item", "/local/work-item"])("validat
   expect(JSON.parse(result.stderr).error.message).toContain("owner");
 });
 
+it("selects the declared frontmatter path even when an unused copy declares that path as its ID", () => {
+  const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
+  const schema = { ...JSON.parse(readFileSync(ref, "utf8")), $id: ref };
+  mkdirSync(path.join(root, path.dirname(ref)), { recursive: true });
+  writeFileSync(path.join(root, ref), JSON.stringify(schema));
+  mkdirSync(path.join(root, "schemas/frontmatter"), { recursive: true });
+  writeFileSync(path.join(root, "schemas/frontmatter/copy.JSON"), JSON.stringify({ $id: `${ref}#`, required: ["owner"] }));
+
+  const result = create(root, ["work", "create"]);
+  expect(result.status, result.stderr).toBe(0);
+  expect(readdirSync(path.join(root, "backlog"))).toEqual([path.basename(output)]);
+});
+
 it.each([["json", ""], ["JSON", ""], ["JSON", "#"]])("work create refuses a duplicate referenced support ID in other-policy.%s (fragment %j)", (extension, fragment) => {
   const root = project(), ref = "schemas/work-management/contracts/work-item-structure.json";
   const declared = path.join(root, ref), schema = JSON.parse(readFileSync(ref, "utf8"));
@@ -296,12 +309,35 @@ it.each([false, true])("rejects an ambiguous fragment reference to the already r
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
 
-it("enforces referenced project support schemas and refuses an ambiguous support ID", () => {
+it.each([true, false])("checks duplicate embedded resource IDs only when referenced (referenced: %s)", referenced => {
+  const root = project(), id = "/local/policy";
+  const fm = "schemas/work-management/frontmatter/work-item.json", body = "schemas/work-management/content/work-item.json";
+  const frontmatter = JSON.parse(readFileSync(fm, "utf8")), content = JSON.parse(readFileSync(body, "utf8"));
+  content.$defs = { policy: { $id: id, required: ["title"] } };
+  if (referenced) frontmatter.allOf.push({ $ref: id });
+  for (const [file, schema] of [[fm, frontmatter], [body, content], ["schemas/frontmatter/copy.JSON", { $id: `${id}#`, required: ["owner"] }]] as const) {
+    mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+    writeFileSync(path.join(root, file), JSON.stringify(schema));
+  }
+
+  const result = create(root, ["work", "create"]);
+  if (referenced) {
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining(`Ambiguous referenced schema ${id}`) });
+    expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+  } else {
+    expect(result.status, result.stderr).toBe(0);
+    expect(readdirSync(path.join(root, "backlog"))).toEqual([path.basename(output)]);
+  }
+});
+
+it.each([false, true])("enforces referenced project support schemas and refuses an ambiguous support ID (embedded: %s)", embedded => {
   const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
   const schema = JSON.parse(readFileSync(ref, "utf8"));
   const dir = path.join(root, "schemas/frontmatter");
   const supportId = "/local/owner-policy";
-  const support = { $id: `${supportId}#`, required: ["owner"] };
+  const policy = { $id: embedded ? "owner-policy#" : `${supportId}#`, required: ["owner"] };
+  const support = embedded ? { $id: "/local/support", $defs: { policy } } : policy;
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "policy.json"), JSON.stringify(support));
   schema.allOf.push({ $ref: supportId });
