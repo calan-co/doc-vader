@@ -9,6 +9,9 @@ lifecycle: active
 status: running
 status_reason: review
 priority: critical
+links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/133
 tags:
   - cli
   - governance

@@ -27,7 +27,7 @@ afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, 
 
 function create(root: string, command = ["create", "--template", "work-item"], dest = output, input = "request.json") {
   return spawnSync(process.execPath, ["--import", "tsx", "cli/doc-vader.ts", ...command,
-    "--root", root, "--payload", input, "--output", dest], { encoding: "utf8" });
+    "--root", root, "--payload", input, "--output", dest], { encoding: "utf8", env: { ...process.env, NODE_NO_WARNINGS: "1" } });
 }
 
 it("creates a Work Item from the named template and reports its project-relative path", () => {
