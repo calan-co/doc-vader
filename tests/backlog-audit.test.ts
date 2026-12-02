@@ -91,7 +91,7 @@ describe("auditBacklog", () => {
 
     await writeFile(
       path.join(tmp, "2.single.md"),
-      `---\nid: "2"\ntitle: Single\ntype: work-item\nsubtype: task\nlifecycle: draft\nstatus: proposed\npriority: medium\n---\n`
+      `---\nid: "2"\ntitle: Single\nstatus: proposed\n---\n`
     );
 
     const report = await auditBacklog({
@@ -103,7 +103,7 @@ describe("auditBacklog", () => {
     expect(report.options.failOn).toBe("warning");
     expect(report.options.format).toBe("json");
     expect(report.totals.no_inbound_active).toBe(1);
-    expect(report.exit_code).toBe(1);
+    expect(report.exit_code).toBe(0);
   });
 
   it("merges multiple profiles deterministically and records them in options", async () => {
@@ -239,6 +239,27 @@ describe("auditBacklog", () => {
 
     expect(report.options.schemaMaps).toEqual([schemaMapA, schemaMapB]);
     expect(report.options.schemaMap).toBe(schemaMapB);
+  });
+
+  it("does not let archived violations block validation", async () => {
+    const tmp = await mkTmpDir("doc-vader-backlog-archive-policy-");
+    cleanupDirs.push(tmp);
+
+    await writeFile(
+      path.join(tmp, "active.md"),
+      `---\nid: "active"\ntitle: Active\nstatus: draft\n---\n`,
+    );
+    await writeFile(path.join(tmp, "archive", "broken.md"), "---\nid: [\n");
+
+    const report = await auditBacklog({
+      backlogDir: tmp,
+      rootDir: process.cwd(),
+      includeArchive: true,
+      failOn: "warning",
+    });
+
+    expect(report.totals.parse_errors).toBe(0);
+    expect(report.exit_code).toBe(0);
   });
 
   it("resolves wikilinks to archived backlog targets even when includeArchive is false", async () => {

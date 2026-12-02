@@ -1,34 +1,17 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   adaptWorkGraphExportToCytoscape,
-  exportWorkGraph,
   findWorkGraphPathTrace,
   getWorkGraphNeighborhood,
-  projectWorkGraph,
+  readWorkGraphExportFile,
   renderStandaloneWorkGraphViewer,
 } from "../lib/work/index.js";
-import { stageWorkGraphUacFixture } from "./helpers/work-graph-uac-fixture";
 
-const tempDirs: string[] = [];
-
-async function createTempRoot(): Promise<string> {
-  const rootDir = await mkdtemp(
-    path.join(os.tmpdir(), "doc-vader-work-graph-visualization-"),
-  );
-  tempDirs.push(rootDir);
-  return rootDir;
-}
-
-afterEach(async () => {
-  await Promise.all(
-    tempDirs.splice(0, tempDirs.length).map((dir) =>
-      rm(dir, { recursive: true, force: true }),
-    ),
-  );
-});
+const canonicalExportPath = path.join(
+  import.meta.dirname,
+  "fixtures/work-graph-uac/expected/export.json",
+);
 
 const syntheticGraph = {
   schemaVersion: "work-graph-explorer/v1",
@@ -198,11 +181,7 @@ describe("work graph visualization", () => {
   });
 
   it("adapts canonical export JSON into non-canonical Cytoscape elements", async () => {
-    const rootDir = await createTempRoot();
-    await stageWorkGraphUacFixture(rootDir);
-
-    const projection = await projectWorkGraph({ rootDir });
-    const canonicalExport = exportWorkGraph(projection);
+    const canonicalExport = await readWorkGraphExportFile(canonicalExportPath);
     const adapted = adaptWorkGraphExportToCytoscape(canonicalExport);
 
     expect(adapted.schemaVersion).toBe("work-graph-explorer/v1");
@@ -278,12 +257,9 @@ describe("work graph visualization", () => {
   });
 
   it("renders a standalone HTML artifact that embeds adapted graph data", async () => {
-    const rootDir = await createTempRoot();
-    await stageWorkGraphUacFixture(rootDir);
-
-    const projection = await projectWorkGraph({ rootDir });
+    const canonicalExport = await readWorkGraphExportFile(canonicalExportPath);
     const html = renderStandaloneWorkGraphViewer(
-      adaptWorkGraphExportToCytoscape(exportWorkGraph(projection)),
+      adaptWorkGraphExportToCytoscape(canonicalExport),
     );
 
     expect(html).toContain("<!DOCTYPE html>");
