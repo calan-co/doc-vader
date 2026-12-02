@@ -1,8 +1,16 @@
 {
   "generated_at": "2026-12-02T09:37:21.346Z",
+  "provenance": {
+    "base_commit": "7c741d9b4bbfda44fb520925dea549ac3723bd84",
+    "implementation_commit": "d7c46caaf7da1ca8a7dcd4a64d40d884f96721ae",
+    "work_item_blob_sha": "4c1516acda09b81b9fc70ec66417744f10c9c60b",
+    "generator": "pnpm run backlog:validate:ci",
+    "doc_vader_version": "0.0.1",
+    "report_sha256_before_normalization": "09283ef96e2d3f402b446811610909a391f68d1a70ee52a53c25c9e6a4348311"
+  },
   "options": {
-    "backlogDir": "/Users/macos/dev/org/calan-co/doc-vader-worktrees/doc-vader-pi-20261202-065220811-l22pb-worktrees/doc-vader-pi-20261202-065220811-l22pb-pi-20261202-070102656-s5de2/backlog",
-    "rootDir": "/Users/macos/dev/org/calan-co/doc-vader-worktrees/doc-vader-pi-20261202-065220811-l22pb-worktrees/doc-vader-pi-20261202-065220811-l22pb-pi-20261202-070102656-s5de2",
+    "backlogDir": "backlog",
+    "rootDir": ".",
     "format": "json",
     "failOn": "error",
     "schemaMap": "schemas/frontmatter/schema-map.json",
