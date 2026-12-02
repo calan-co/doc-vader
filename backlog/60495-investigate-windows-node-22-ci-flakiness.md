@@ -6,7 +6,8 @@ summary: Reproduce, diagnose, and stabilize the intermittent required Windows No
 type: work-item
 subtype: bug
 lifecycle: active
-status: ready
+status: running
+status_reason: implementation
 priority: high
 commits:
   b291b986605aa1b00f60bde7ff7ed039ee3fa67b: 'docs(backlog): track Windows Node 22 CI flakiness'
@@ -19,6 +20,7 @@ links:
     - https://github.com/calan-co/doc-vader/pull/84
     - '[[record-20260827-195058-60495]]'
 tags:
+  - afk
   - ci
   - windows
   - node-22

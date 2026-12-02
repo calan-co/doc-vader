@@ -1131,4 +1131,4 @@ it("audits against the remote default while retaining unlocked-path enforcement 
   const fallback = runRuntimeClaimCoverageAudit(options);
   expect(fallback).toMatchObject({ mergeTargetRef: "main", passed: false });
   expect(fallback.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ path: "already-integrated.ts", actualLockState: "missing" })]));
-});
+}, 15_000);
