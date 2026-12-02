@@ -1,8 +1,8 @@
 ---
 $schema: schemas/work-management/frontmatter/work-item.json
 id: work-item:pr-132-policy-bootstrap-20261202
-title: Bootstrap PR #132 Backlog Audit Policy Tracking
-summary: Record the authorized one-PR bootstrap exception that attributes the independent-roots and archive-policy change to PR #132.
+title: Bootstrap PR
+summary: Record the authorized one-PR bootstrap exception that attributes the independent-roots and archive-policy change to PR
 type: work-item
 subtype: task
 lifecycle: active
@@ -17,6 +17,7 @@ links:
   evidence:
     - https://github.com/calan-co/doc-vader/commit/d7c46caaf7da1ca8a7dcd4a64d40d884f96721ae
     - https://github.com/calan-co/doc-vader/commit/7c741d9b4bbfda44fb520925dea549ac3723bd84
+    - '[[record-20261202-221035-pr-132-policy-bootstrap-20261202]]'
 tags:
   - bootstrap
   - backlog
