@@ -1,4 +1,4 @@
-import { publishWorkPr } from './helper/published-work-pr.js';
+import { publishFixtureHead, publishWorkPr } from './helper/published-work-pr.js';
 import { afterEach, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import { execFile, execFileSync } from "node:child_process";
@@ -192,7 +192,7 @@ tags:
           "--outcome",
           "success",
           "--json",
-        ]),
+        ], undefined, publishFixtureHead(root,['backlog'])),
       ) as {
         claimId: string;
         taskId: string;
@@ -372,7 +372,7 @@ tags:
           "success",
           "--dry-run",
           "--json",
-        ]),
+        ], undefined, publishFixtureHead(root,['backlog'])),
       ) as { dryRun: boolean; taskId: string };
       expect(preview).toMatchObject({
         dryRun: true,

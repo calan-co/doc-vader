@@ -17,6 +17,7 @@ import {
   type RuntimeChangedFileAuditResult,
 } from "../runtime/index.js";
 import { TaskCommandError } from "../task/errors.js";
+import { resolveCanonicalItem } from '../work/canonical-item.js';
 
 export type LinkKind = "pr" | "evidence" | "reference";
 export type ForgeProvider = "github" | "gitlab" | "bitbucket" | "subversion";
@@ -76,6 +77,7 @@ export interface ConsumerConfig {
 }
 
 export interface TransitionWorkItemOptions {
+  verifyBeforeWrite?: (file: string) => void;
   rootDir?: string;
   consumerConfig?: string;
   id: string;
@@ -89,6 +91,7 @@ export interface TransitionWorkItemOptions {
 }
 
 export interface LinkWorkItemOptions {
+  canonicalTarget?: boolean;
   rootDir?: string;
   consumerConfig?: string;
   id: string;
@@ -1031,6 +1034,7 @@ export async function transitionWorkItem(
   }
 
   if (!options.dryRun) {
+    options.verifyBeforeWrite?.(filePath);
     await writeMarkdown(filePath, document.frontmatter, document.body);
   }
 
@@ -1047,7 +1051,9 @@ export async function linkWorkItem(
 ): Promise<LinkWorkItemResult> {
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const config = await loadConsumerConfig(rootDir, options.consumerConfig);
-  const filePath = await resolveWorkItemFile(rootDir, config, options.id);
+  const filePath = options.canonicalTarget
+    ? await resolveCanonicalItem(rootDir, options.id)
+    : await resolveWorkItemFile(rootDir, config, options.id);
   const document = await readMarkdown(filePath);
   const links = ensureWorkItemLinks(document.frontmatter);
   const bucketKey = options.kind === "pr" ? "pull_requests" : options.kind;

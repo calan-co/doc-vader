@@ -83,7 +83,7 @@ afterEach(() => {
   }
 });
 
-import { publishWorkPr } from './helper/published-work-pr.js';
+import { publishFixtureHead, publishWorkPr } from './helper/published-work-pr.js';
 
 async function mkTmpRoot(): Promise<string> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "doc-vader-task-"));
@@ -4998,7 +4998,7 @@ tags:
             observation: "Link preflight must fail first",
           }),
         }),
-      ).rejects.toThrow("Unable to find work item 'wi-999'.");
+      ).rejects.toMatchObject({ code: 'WORK_SET_TARGET' });
       await expect(
         fs.stat(path.join(root, "backlog/records")),
       ).rejects.toMatchObject({ code: "ENOENT" });
@@ -5238,7 +5238,7 @@ tags:
         "--json",
       ]);
       await fs.writeFile(
-        path.join(root, "backlog/records/completion-record.md"),
+        path.join(root, "backlog/records/record-completion-record.md"),
         `---
 id: record:completion-record
 type: record
@@ -5300,13 +5300,13 @@ type: record
         "--claim",
         completionClaim.claimToken,
         "--evidence",
-        "completion-record",
+        "record:completion-record",
         "--actual",
         "4",
         "--completed-date",
         "2026-10-24",
         "--json",
-      ]);
+      ], publishWorkPr(root, '210-work-complete.md'));
       expect(completed).toMatchObject({
         toStatus: "completed",
         workItem: {
@@ -5475,7 +5475,7 @@ type: record
           "success",
           "--json",
         ]),
-      ).toThrow("TASK_TRANSITION_CHANGED_FILE_LOCK_AUDIT_FAILED");
+      ).toThrow("WORK_PR_SCOPE_DIRTY");
 
       const command = [
         "work", "reconcile-merged", "wi-059", "--pr", pr, "--commit", commit,
@@ -5888,12 +5888,7 @@ tags:
   - afk`,
         "## Acceptance Criteria\n\n- [x] Do the thing\n",
       );
-      const claim = await claimTask("wi-209-invalid-evidence", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-209-invalid-evidence", [
+      const token = acquireRuntimeTaskClaim(root, "wi-209-invalid-evidence", [
         path.join(root, "backlog", "209-invalid-evidence.md"),
       ]);
       await fs.mkdir(path.join(root, "backlog/records"), { recursive: true });
@@ -5902,18 +5897,9 @@ tags:
         "---\nid: record:unrelated\ntype: record\n---\n\n## Subject References\n\n- wi-other\n",
       );
 
+      const env = publishWorkPr(root, '209-invalid-evidence.md');
       for (const evidence of ["record-missing", "[[record-unrelated]]"]) {
-        await expect(
-          transitionTask({
-            rootDir: root,
-            claimStorePath: claimStorePath(root),
-            claimId: claim.claimId,
-            status: "completed",
-            statusReason: "completed",
-            evidence: [evidence],
-            dryRun: true,
-          }),
-        ).rejects.toMatchObject({ code: "TASK_TRANSITION_INVALID_EVIDENCE" });
+        expect(() => runCliJson(root, ['work','complete','wi-209-invalid-evidence','--claim',token,'--evidence',evidence,'--dry-run','--json'], env)).toThrow('TASK_TRANSITION_INVALID_EVIDENCE');
       }
     } finally {
       await fs.rm(root, { recursive: true, force: true });
@@ -5942,12 +5928,7 @@ tags:
   - afk`,
         "## Acceptance Criteria\n\n- [x] Validate configured evidence.\n",
       );
-      const claim = await claimTask("wi-211", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-211", [
+      const token = acquireRuntimeTaskClaim(root, "wi-211", [
         path.join(root, "backlog", "211-configured-records.md"),
       ]);
       const recordPath = path.join(root, "evidence", "record-configured.md");
@@ -5956,16 +5937,9 @@ tags:
         recordPath,
         "---\nid: record:configured\ntype: record\n---\n\n## Subject References\n\n- wi-211\n",
       );
-      const completed = await transitionTask({
-        rootDir: root,
-        consumerConfig: ".doc-vader/backlog-consumer.json",
-        claimStorePath: claimStorePath(root),
-        claimId: claim.claimId,
-        status: "completed",
-        statusReason: "completed",
-        evidence: ["record:configured"],
-        dryRun: true,
-      });
+      const env = publishWorkPr(root, '211-configured-records.md');
+      const complete = () => runCliJson(root, ['work','complete','wi-211','--claim',token,'--evidence','record:configured','--dry-run','--json'], env);
+      const completed = complete();
       expect(completed).toMatchObject({
         taskId: "wi-211",
         toStatus: "completed",
@@ -5974,18 +5948,7 @@ tags:
 
       await fs.rm(recordPath);
       await fs.mkdir(recordPath);
-      await expect(
-        transitionTask({
-          rootDir: root,
-          consumerConfig: ".doc-vader/backlog-consumer.json",
-          claimStorePath: claimStorePath(root),
-          claimId: claim.claimId,
-          status: "completed",
-          statusReason: "completed",
-          evidence: ["record-configured"],
-          dryRun: true,
-        }),
-      ).rejects.toMatchObject({ code: "EISDIR" });
+      expect(complete).toThrow('WORK_PR_SCOPE_DIRTY');
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -6055,14 +6018,7 @@ tags:
         }),
       ).rejects.toMatchObject({ code: "TASK_TRANSITION_FROM_STATUS_MISMATCH" });
 
-      const closed = await transitionTask({
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        claimId: claim.claimId,
-        status: "completed",
-        statusReason: "completed",
-        actual: 1.5,
-      });
+      const closed = runCliJson(root, ['work','complete','wi-210','--claim',token,'--actual','1.5','--json'], publishFixtureHead(root,['backlog']));
       expect(closed).toMatchObject({
         taskId: "wi-210",
         fromStatus: "ready",
@@ -6117,27 +6073,12 @@ links:
         path.join(root, "backlog/records/record-wi-214-completion.md"),
         "---\nid: record:wi-214-completion\ntype: record\n---\n\n## Subject References\n\n- wi-214\n",
       );
-      const claim = await claimTask("wi-214", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-214", [
+      const token = acquireRuntimeTaskClaim(root, "wi-214", [
         path.join(root, "backlog", "214-completion-audit.md"),
       ]);
-      await fs.writeFile(path.join(root, "notes.txt"), "dirty\n", "utf8");
-
-      await expect(
-        transitionTask({
-          rootDir: root,
-          claimStorePath: claimStorePath(root),
-          claimId: claim.claimId,
-          status: "completed",
-          statusReason: "completed",
-        }),
-      ).rejects.toMatchObject({
-        code: "TASK_TRANSITION_CHANGED_FILE_LOCK_AUDIT_FAILED",
-      });
+      publishWorkPr(root, '214-completion-audit.md');
+      await fs.writeFile(path.join(root, 'notes.txt'), 'PR input\n');
+      expect(() => runCliJson(root, ['work','complete','wi-214','--claim',token,'--json'],publishFixtureHead(root,['notes.txt']))).toThrow('WORK_PR_SCOPE_UNCOVERED');
       const workItem = await fs.readFile(
         path.join(root, "backlog/214-completion-audit.md"),
         "utf8",

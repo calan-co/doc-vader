@@ -463,14 +463,8 @@ export async function recordTaskEvidence(options: {
   });
 
   const evidenceLink = `[[${path.basename(recordPreflight.filePath, ".md")}]]`;
-  const workItemPreflight = await linkWorkItem({
-    rootDir,
-    consumerConfig,
-    id: claim.taskId,
-    kind: "evidence",
-    value: evidenceLink,
-    dryRun: true,
-  });
+  const linkOptions = { rootDir, consumerConfig, id: claim.taskId, kind: 'evidence' as const, value: evidenceLink, canonicalTarget: !historical };
+  const workItemPreflight = await linkWorkItem({ ...linkOptions, dryRun: true });
 
   const binding = {root: rootDir, links: workItemPreflight.frontmatter.links, taskId: claim.taskId,
     claimId: options.claimId, workItem: workItemPreflight.filePath, newRecord: recordPreflight.filePath};
@@ -503,14 +497,7 @@ export async function recordTaskEvidence(options: {
     } : {}),
     dryRun: options.dryRun,
   });
-  await linkWorkItem({
-    rootDir,
-    consumerConfig,
-    id: claim.taskId,
-    kind: "evidence",
-    value: evidenceLink,
-    dryRun: options.dryRun,
-  });
+  await linkWorkItem({ ...linkOptions, dryRun: options.dryRun });
   return {
     claimId: options.claimId,
     taskId: claim.taskId,

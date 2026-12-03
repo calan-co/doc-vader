@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
@@ -15,13 +15,29 @@ function project(pr?: string, fault = '') {
   const hook = path.join(root,'.git','transport.cjs');
   const run = (...args: string[]) => spawnSync(process.execPath, ['--require',hook,cli, ...args], { cwd: root, encoding: 'utf8', input: JSON.stringify(payload) });
   git('init','-b','staging'); git('config','user.name','Fixture'); git('config','user.email','fixture@example.org');
-  writeFileSync(path.join(root,'.gitignore'), '.doc-vader/runtime/\n'); git('add','.gitignore'); git('commit','-m','base');
+  const evidence = '---\ntype: record\nid: record:ci\n---\n## Subject References\n\n- wi-123\n';
+  writeFileSync(path.join(root,'.gitignore'), '.doc-vader/runtime/\n' + (fault === 'ignored-complete' ? `${record}\n` : ''));
+  if (fault === 'base-complete') {
+    mkdirSync(path.join(root,'backlog/records'),{recursive:true});
+    writeFileSync(path.join(root,record),evidence); git('add',record);
+  }
+  git('add','.gitignore'); git('commit','-m','base');
   git('switch','-c','feature/123'); mkdirSync(path.join(root,'backlog/records'),{recursive:true});
   writeFileSync(path.join(root,wi),'---\nid: wi-123\ntitle: Example\ntype: work-item\nsubtype: task\npriority: medium\nlifecycle: active\nstatus: ready\nstatus_reason: auto\ntags: [afk]\n---\n\nExample\n');
   if (pr) writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('tags: [afk]',`tags: [afk]\nlinks:\n  pull_requests: ['${pr}']`));
-  if (fault === 'complete') {
-    writeFileSync(path.join(root,record),'---\ntype: record\nid: record:ci\n---\n## Subject References\n\n- wi-123\n');
-    writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('  pull_requests:',"  evidence: ['[[record-ci]]']\n  pull_requests:")); git('add',record);
+  if (fault.endsWith('complete')) {
+    if (fault === 'symlink-complete') {
+      writeFileSync(path.join(root,'.git','fixture-record'),evidence);
+      symlinkSync('../../.git/fixture-record',path.join(root,record));
+    } else writeFileSync(path.join(root,record),evidence);
+    writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('  pull_requests:',"  evidence: ['[[record-ci]]']\n  pull_requests:"));
+    if (fault !== 'ignored-complete') git('add',record);
+  }
+  if (fault === 'duplicate' || fault === 'non-wi') {
+    const decoy = 'backlog/001-other.md';
+    const original = readFileSync(path.join(root,wi),'utf8');
+    writeFileSync(path.join(root,decoy), fault === 'duplicate' ? original.replace('wi-123','work-item:123') : original.replace('type: work-item','type: record'));
+    git('add',decoy);
   }
   git('remote','add','origin','https://github.com/example/repo.git');
   git('add',wi); git('commit','-m','add WI');
@@ -34,13 +50,13 @@ function project(pr?: string, fault = '') {
       calls++; if(${JSON.stringify(fault)}==='fork') meta.head.repo={id:30,full_name:'other/repo'};
       if(${JSON.stringify(fault)}==='stale') meta.head.sha='0'.repeat(40);
       if(${JSON.stringify(fault)}==='offline') throw Error('offline');
-      if(${JSON.stringify(fault)}==='retarget' && calls>1) meta.base.ref='main';
+      if(${JSON.stringify(fault)}.startsWith('retarget') && calls>1) meta.base.ref='main';
       return JSON.stringify(meta);
     } if(bin==='git' && (args.includes('fetch') || args.includes('ls-remote'))) args=args.map(a=>a==='origin'?${JSON.stringify(remote)}:a);
     return exec(bin,args,opts); };require('node:module').syncBuiltinESMExports();`);
   const claim = run('work','claim','wi-123','--json'); expect(claim.status,claim.stderr).toBe(0);
   const token = JSON.parse(claim.stdout).claimToken;
-  const locks = run('lock','create','--claim',token,wi,record,'--json'); expect(locks.status,locks.stderr).toBe(0);
+  const locks = run('lock','create','--claim',token,wi,record,...(['duplicate','non-wi'].includes(fault) ? ['backlog/001-other.md'] : []),'--json'); expect(locks.status,locks.stderr).toBe(0);
   return {root,git,run,token};
 }
 it('fails closed before evidence writes if local edits drift from the provider head', { timeout: 30_000 }, () => {
@@ -64,12 +80,53 @@ it.each(['fork','stale','offline','unlocked-wi','unlocked-record'])('refuses %s 
   const before=readFileSync(path.join(root,wi)); const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
   expect(result.status).toBe(1); expect(readFileSync(path.join(root,wi))).toEqual(before); expect(existsSync(path.join(root,record))).toBe(false);
 });
+it.each(['duplicate','non-wi'])('rejects %s identity before creating or linking ordinary evidence', {timeout:30_000}, fault => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91', fault);
+  const files = [wi, 'backlog/001-other.md'].map(name => path.join(root,name));
+  const before = files.map(name => readFileSync(name));
+  const result = run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(1);
+  expect(files.map(name => readFileSync(name))).toEqual(before);
+  expect(existsSync(path.join(root,record))).toBe(false);
+});
 it('commits the pinned input/output scope with a completed transition', { timeout: 30_000 }, () => {
   const {root,run,token}=project('https://github.com/example/repo/pull/91','complete');
   const result=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
   expect(result.status,result.stderr).toBe(0);
   const scope=JSON.parse(result.stdout).receipt.pr_scope;
   expect(scope).toMatchObject({inputs:[wi,record],outputs:[wi]}); expect(readFileSync(path.join(root,wi),'utf8')).toContain(scope.digest);
+});
+it.each(['ignored-complete','symlink-complete','base-complete'])('validates %s evidence in the pinned head, not just the diff', {timeout:30_000}, fault => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  const before = readFileSync(path.join(root,wi));
+  const result=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  if (fault === 'base-complete') {
+    expect(result.status,result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).receipt.pr_scope.inputs).toEqual([wi]);
+  } else {
+    expect(result.status).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_INVALID_EVIDENCE');
+    expect(readFileSync(path.join(root,wi))).toEqual(before);
+  }
+});
+it('work complete validates the same pinned scope, including on dry run', {timeout:30_000}, () => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91','complete');
+  const args = ['work','complete','wi-123','--claim',token,'--evidence','record:ci','--actual','3','--completed-date','2026-10-24','--json'];
+  const before = readFileSync(path.join(root,wi));
+  for (const dry of [true,false]) {
+    const result = run(...args,...(dry ? ['--dry-run'] : []));
+    expect(result.status,result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({prScope:{head:git('rev-parse','HEAD'),base:git('rev-parse','staging'),inputs:[wi,record],outputs:[wi]},workItem:{dryRun:dry,frontmatter:{status:'completed',actual:3,completed_date:'2026-10-24',links:{evidence:['[[record-ci]]']}}}});
+    if (dry) expect(readFileSync(path.join(root,wi))).toEqual(before);
+    else expect(readFileSync(path.join(root,wi),'utf8')).toContain('status: completed');
+  }
+});
+it('work complete rejects a retarget before writing final metadata', {timeout:30_000}, () => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91','retarget-complete');
+  const before = readFileSync(path.join(root,wi));
+  const result=run('work','complete','wi-123','--claim',token,'--json');
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PR_SCOPE_INVALID');
+  expect(readFileSync(path.join(root,wi))).toEqual(before);
 });
 it('rejects provider retargeting between preflight and write', {timeout:30_000}, () => {
   const {root,run,token}=project('https://github.com/example/repo/pull/91','retarget');

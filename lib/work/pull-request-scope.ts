@@ -3,13 +3,17 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { TaskCommandError } from '../task/errors.js';
-import { openRuntimeSqliteStore } from '../runtime/sqlite-store.js';
+import { openRuntimeSqliteStore, type RuntimeClaimRecord } from '../runtime/sqlite-store.js';
 
 export interface PullRequestScope {
   pr: string; prId: number; repoId: number; source: string; head: string; target: string; base: string;
   inputs: string[]; outputs: string[]; digest: string;
 }
 function fail(message: string): never { throw new TaskCommandError('WORK_PR_SCOPE_INVALID', message); }
+
+export function isActiveRuntimeTaskClaim(claim: RuntimeClaimRecord | undefined | null, taskId: string): boolean {
+  return claim?.target_type === 'task' && claim.target_id === taskId && claim.state === 'active' && Date.parse(claim.expires_at) > Date.now();
+}
 
 // No caller ref, base override, provider file inventory, or implicit remote tracking update.
 export function auditPullRequestScope(options: {
@@ -60,7 +64,7 @@ export function auditPullRequestScope(options: {
   const store = openRuntimeSqliteStore({rootDir:root});
   try {
     const claim = store.getClaimByToken(claimId);
-    if (!claim || claim.state !== 'active' || !(Date.parse(claim.expires_at)>Date.now()) || claim.target_type !== 'task' || claim.target_id !== taskId) fail('No active matching runtime claim');
+    if (!isActiveRuntimeTaskClaim(claim, taskId)) fail('No active matching runtime claim');
     const base = {mergeTargetRef:receipt.base};
     // Preserve freshness, mergeability and rename policy; additionally require *all* input
     // locks without historical exemptions. Output locks never enlarge the input changeset.

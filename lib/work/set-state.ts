@@ -1,39 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { access, lstat, mkdir, open, readFile, realpath, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import yaml from 'js-yaml';
 import { loadSqliteForJsonCommand } from '../runtime/sqlite-json.js';
 import { transitionTask } from '../task/transition.js';
-import { getClaimStatus } from '../task/claims.js';
+import { openRuntimeSqliteStore } from '../runtime/sqlite-store.js';
+import { isActiveRuntimeTaskClaim } from './pull-request-scope.js';
 import { TaskCommandError } from '../task/errors.js';
 import { loadSchemas } from '../work-management/frontmatter-lint.js';
 import { resolveStateVector } from '../work-management/transition-profile.js';
 import { evaluateTransition } from '../work-management/state-transition-evaluator.js';
-import { collectMarkdownFiles, DEFAULT_WORKSPACE_DIRS, parseDocumentFrontmatter, projectedDocumentIdentity } from './projection.js';
+import { resolveCanonicalItem } from './canonical-item.js';
+import { parseDocumentFrontmatter, projectedDocumentIdentity } from './projection.js';
 import { auditPullRequestScope, type PullRequestScope } from './pull-request-scope.js';
 import { canonicalizeWorkItemScopeRef } from './scope-ref.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const schema = 'schemas/work-management/frontmatter/work-item.json';
-
-async function resolveItem(root: string, id: string) {
-  const matches: string[] = [];
-  for (const name of DEFAULT_WORKSPACE_DIRS) {
-    const dir = path.join(root, name);
-    if (await realpath(dir).catch(error => { if (error.code !== 'ENOENT') throw error; }) === undefined) continue;
-    if (await realpath(dir) !== dir) throw new Error(`Unexpected symlink: ${name}`);
-    for (const file of await collectMarkdownFiles(dir)) {
-      if (file.startsWith(path.join(root, 'backlog', 'audit') + path.sep)) continue;
-      const { data } = parseDocumentFrontmatter(await readFile(file, 'utf8'));
-      if (projectedDocumentIdentity({ type: 'work-item', id: data.id })?.nodeId === id) matches.push(file);
-    }
-  }
-  if (matches.length !== 1 || path.dirname(matches[0]) !== path.join(root, 'backlog')) {
-    throw new TaskCommandError('WORK_SET_TARGET', 'Expected one canonical non-archived Work Item in backlog.', { id, matches: matches.map(file => path.relative(root, file)) });
-  }
-  return matches[0];
-}
 
 export async function setWorkState(root: string, workId: string, opts: { status: string; reason: string; claim?: string }) {
   root = await realpath(root);
@@ -55,7 +39,7 @@ export async function setWorkState(root: string, workId: string, opts: { status:
   let relative: string | undefined;
   try {
     try {
-      const file = await resolveItem(root, id);
+      const file = await resolveCanonicalItem(root, id);
       relative = path.relative(root, file).split(path.sep).join('/');
       const bytes = await readFile(file);
       const old = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -74,28 +58,31 @@ export async function setWorkState(root: string, workId: string, opts: { status:
       const to = { lifecycle: admission || terminal ? 'active' : opts.status === 'draft' ? 'draft' : from.lifecycle, status: opts.status, status_reason: opts.reason };
       const result = evaluateTransition(resolveStateVector(profile, data), resolveStateVector(profile, { ...data, ...to }), profile.transitions);
       const rule = profile.transitions.rules.find(entry => entry.id === result.matchedRuleId);
-      if (!rule || !['terminal', 'execution', 'admission'].includes(rule.edgeCategory ?? '') || (rule.edgeCategory === 'admission') !== admission) {
+      const expectedCategory = admission ? 'admission' : terminal ? 'terminal' : 'execution';
+      if (!rule || rule.edgeCategory !== expectedCategory) {
         throw new TaskCommandError('WORK_SET_DISALLOWED', 'No authorized transition edge');
       }
-      const authorize = async () => {
+      const authorize = () => {
         if (admission) {
           if (opts.claim !== undefined) throw new Error('Admission does not consume a claim');
           return;
         }
         if (!opts.claim) throw new TaskCommandError('WORK_SET_CLAIM_REQUIRED', 'Provide an active claim for this Work Item.');
         loadSqliteForJsonCommand();
-        const claim = await getClaimStatus(opts.claim, { rootDir: root });
-        if (claim.state !== 'active' || claim.taskId !== data.id || !claim.claim || Date.parse(claim.claim.expiresAt) <= Date.now()) {
-          throw new TaskCommandError('WORK_SET_INVALID_CLAIM', 'Claim is not active for this Work Item.');
+        if (existsSync(path.join(runtime, 'runtime.sqlite'))) {
+          const store = openRuntimeSqliteStore({ rootDir: root });
+          try { if (isActiveRuntimeTaskClaim(store.getClaimByToken(opts.claim), data.id)) return; }
+          finally { store.close(); }
         }
+        throw new TaskCommandError('WORK_SET_INVALID_CLAIM', 'Claim is not active for this Work Item.');
       };
-      await authorize();
+      authorize();
       let scope: PullRequestScope | undefined;
       const transition = { item: id, at: new Date().toISOString(), before_sha256: digest(old), category: rule.edgeCategory, rule: rule.id, from, to, ...(opts.claim ? { claim_sha256: digest(opts.claim) } : {}) };
       // The existing terminal preflight owns evidence, changed-file coverage and checklist policy.
       // It must never perform the actual write: state and receipt have one commit point below.
       if (terminal) {
-        const checked = await transitionTask({ taskId: data.id, claimId: opts.claim!, status: opts.status, statusReason: opts.reason, rootDir: root, dryRun: true, workSetPreflight: true });
+        const checked = await transitionTask({ taskId: data.id, claimId: opts.claim!, status: opts.status, statusReason: opts.reason, rootDir: root, dryRun: true });
         scope = checked.prScope;
         if (path.resolve(root, checked.workItem.filePath) !== file) throw new Error('Terminal preflight resolved a different Work Item');
       }
@@ -109,8 +96,8 @@ export async function setWorkState(root: string, workId: string, opts: { status:
       try {
         try { await handle.writeFile(serialized); await handle.sync(); } finally { await handle.close(); }
         if (await realpath(file) !== file || !(await readFile(file)).equals(bytes)) throw new Error('Work Item changed before commit');
-        await authorize();
         if (scope) auditPullRequestScope({root,links:data.links,taskId:data.id,claimId:opts.claim!,workItem:file}, scope);
+        authorize();
         await rename(temp, file);
         committed = true;
       } finally { if (!committed) await unlink(temp); }

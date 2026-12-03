@@ -6,6 +6,8 @@ import path from 'node:path';
 import matter from 'gray-matter';
 import { afterEach, expect, it } from 'vitest';
 
+import { claimTask, getClaimStatus } from '../lib/task/claims.js';
+
 const cli = path.resolve('dist/cli/doc-vader.js');
 const roots: string[] = [];
 const file = 'backlog/123-test.md';
@@ -58,6 +60,47 @@ it('requires an active claim for execution and preserves the admission receipt',
   expect(JSON.parse(run(root, complete).stderr).error.code).toBe('WORK_SET_CLAIM_REQUIRED');
   expect(JSON.parse(run(root, [...complete, '--claim', token]).stderr).error.code).toBe('TASK_TRANSITION_MISSING_EVIDENCE');
   expect(readFileSync(path.join(root, file), 'utf8')).toBe(after);
+});
+
+it('requires the matched rule category to describe the requested target', () => {
+  const root = project();
+  expect(run(root, admit).status).toBe(0);
+  const claim = run(root, ['work', 'claim', 'wi-123', '--json']);
+  const token = JSON.parse(claim.stdout).claimToken;
+  const set = (status: string, reason: string) => run(root, ['work','set','wi-123','--status',status,'--reason',reason,'--claim',token]);
+  expect(set('running','implementation').status).toBe(0);
+  const before = readFileSync(path.join(root, file));
+  const denied = set('completed','awaiting-review');
+  expect(JSON.parse(denied.stderr).error.code).toBe('WORK_SET_DISALLOWED');
+  expect(readFileSync(path.join(root, file))).toEqual(before);
+});
+
+it('keeps legacy claims readable but requires runtime authority for a state write', async () => {
+  const root = project();
+  expect(run(root, admit).status).toBe(0);
+  const before = readFileSync(path.join(root, file));
+  const { claimId } = await claimTask('wi-123', { rootDir: root });
+  expect((await getClaimStatus(claimId, { rootDir: root })).state).toBe('active');
+  const result = run(root, ['work', 'set', 'wi-123', '--status', 'running', '--reason', 'implementation', '--claim', claimId]);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_SET_INVALID_CLAIM');
+  expect(readFileSync(path.join(root, file))).toEqual(before);
+});
+
+it('rechecks the runtime lease after staging the candidate and before rename', () => {
+  const root = project();
+  expect(run(root, admit).status).toBe(0);
+  const before = readFileSync(path.join(root, file));
+  const claim = run(root, ['work','claim','wi-123','--json']);
+  const token = JSON.parse(claim.stdout).claimToken;
+  const clock = path.join(root,'expiry.cjs');
+  writeFileSync(clock, `const fs = require('node:fs/promises'), open = fs.open;
+    fs.open = async (file,...args) => { const handle = await open(file,...args);
+      if (file.endsWith('.tmp')) Date.now = () => Date.UTC(9999,0,1);
+      return handle; }; require('node:module').syncBuiltinESMExports();`);
+  const result = run(root, ['work','set','wi-123','--status','running','--reason','implementation','--claim',token], clock);
+  expect(result.status).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('WORK_SET_INVALID_CLAIM');
+  expect(readFileSync(path.join(root, file))).toEqual(before);
 });
 
 it('rejects invalid UTF-8 without silently rewriting the body', () => {

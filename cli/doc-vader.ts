@@ -2271,6 +2271,7 @@ function registerWorkCommandSurface(surface: Command): void {
               throw new TaskCommandError("TASK_TRANSITION_INVALID_COMPLETED_DATE", "Completion date must be a valid ISO date.");
             }
           }
+          if (opts.json && action.status === 'completed') loadSqliteForJsonCommand();
           const result = await transitionTask({
             claimId: opts.claim,
             taskId,

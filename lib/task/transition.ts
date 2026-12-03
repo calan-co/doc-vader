@@ -1,9 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import matter from "gray-matter";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   transitionWorkItem,
-  runRuntimeClaimCoverageAudit,
   loadConsumerConfig,
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
@@ -31,7 +31,6 @@ export interface TaskTransitionPayload {
 export interface TaskTransitionOptions {
   claimId: string;
   taskId?: string;
-  workSetPreflight?: boolean;
   status: string;
   expectedFromStatus?: string;
   expectedFromStatuses?: readonly string[];
@@ -239,13 +238,13 @@ function hasEvidenceAssociation(
   ).test(body);
 }
 
-async function assertCompletedHasEvidence(
+async function checkCompletedTransition(
   rootDir: string,
   consumerConfig: string,
   task: Awaited<ReturnType<typeof loadTaskModel>>,
   claimId: string,
   proposedEvidence: readonly string[] = [],
-): Promise<void> {
+): Promise<PullRequestScope> {
   const raw = await fs.readFile(path.resolve(rootDir, task.filePath), "utf8");
   const parsed = matter(raw);
   const existingEvidence: string[] = (
@@ -265,11 +264,12 @@ async function assertCompletedHasEvidence(
     );
   }
 
+  const scope = auditPullRequestScope({ root: rootDir, links: parsed.data.links, taskId: task.id, claimId, workItem: task.filePath });
   const config = await loadConsumerConfig(rootDir, consumerConfig);
   const recordsDir = path.resolve(rootDir, config.roots.records);
   for (const reference of evidence) {
     const basename = evidenceRecordBasename(reference);
-    if (!basename) {
+    if (!basename || !/^record-[a-zA-Z0-9]+(?:[_-][a-zA-Z0-9]+)*$/.test(basename)) {
       throw new TaskCommandError(
         "TASK_TRANSITION_INVALID_EVIDENCE",
         `Evidence reference '${reference}' is not a record reference.`,
@@ -278,23 +278,22 @@ async function assertCompletedHasEvidence(
     }
     let record: ReturnType<typeof matter>;
     try {
-      record = matter(await fs.readFile(path.join(recordsDir, `${basename}.md`), "utf8"));
-    } catch (error) {
-      if (
-        typeof error !== "object" ||
-        error === null ||
-        (error as NodeJS.ErrnoException).code !== "ENOENT"
-      ) {
-        throw error;
-      }
+      const relative = path.relative(rootDir, path.join(recordsDir, `${basename}.md`)).split(path.sep).join('/');
+      if (relative.startsWith('../') || path.isAbsolute(relative)) throw new Error('Records root outside worktree');
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: rootDir, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] });
+      const entry = git('--literal-pathspecs','ls-tree','-z',scope.head,'--',relative);
+      const blob = /^(?:100644|100755) blob ([0-9a-f]{40})\t/.exec(entry);
+      if (!blob || entry !== `${blob[0]}${relative}\0`) throw new Error('Not a regular blob');
+      record = matter(git('cat-file','blob',blob[1]));
+    } catch {
       throw new TaskCommandError(
         "TASK_TRANSITION_INVALID_EVIDENCE",
-        `Evidence record '${reference}' does not exist.`,
+        `Evidence record '${reference}' is not a regular record blob in the pinned PR head.`,
         { evidence: reference },
       );
     }
     if (
-      record.data?.type !== "record" ||
+      record.data?.type !== "record" || record.data.id !== `record:${basename.slice('record-'.length)}` ||
       !hasEvidenceAssociation(record.content, task.id, claimId)
     ) {
       throw new TaskCommandError(
@@ -304,10 +303,10 @@ async function assertCompletedHasEvidence(
       );
     }
   }
+  return scope;
 }
 
 async function applyTaskTransition(options: {
-  workSetPreflight?: boolean;
   task: Awaited<ReturnType<typeof loadTaskModel>>;
   claimId: string;
   rootDir: string;
@@ -368,33 +367,18 @@ async function applyTaskTransition(options: {
   }
 
   let prScope: PullRequestScope | undefined;
+  let verifyBeforeWrite: ((file: string) => void) | undefined;
   const evidence = options.evidence?.map(normalizeEvidenceReference);
   if (toStatus === "completed") {
-    await assertCompletedHasEvidence(
+    prScope = await checkCompletedTransition(
       options.rootDir,
       options.consumerConfig,
       options.task,
       options.claimId,
       evidence,
     );
-    if (options.workSetPreflight) {
-      if (!options.dryRun) throw new Error('Set preflight must not mutate');
-      const { data } = matter(await fs.readFile(path.resolve(options.rootDir,options.task.filePath),'utf8'));
-      prScope = auditPullRequestScope({root:options.rootDir,links:data.links,taskId:options.task.id,claimId:options.claimId,workItem:options.task.filePath});
-    } else {
-    const audit = runRuntimeClaimCoverageAudit({
-      rootDir: options.rootDir,
-      taskId: options.task.id,
-      requiredPaths: [options.task.filePath],
-    });
-    if (!audit.passed) {
-      throw new TaskCommandError(
-        "TASK_TRANSITION_CHANGED_FILE_LOCK_AUDIT_FAILED",
-        `Task '${options.task.id}' cannot transition to completed until changed-file lock coverage passes.`,
-        { taskId: options.task.id, audit },
-      );
-    }
-    }
+    const pinned = prScope;
+    verifyBeforeWrite = workItem => { auditPullRequestScope({ root: options.rootDir, links: { pull_requests: [pinned.pr] }, taskId: options.task.id, claimId: options.claimId, workItem }, pinned); };
   }
 
   const workItem = await transitionWorkItem({
@@ -407,6 +391,7 @@ async function applyTaskTransition(options: {
     assignee: options.assignee,
     completedDate: options.completedDate,
     evidence,
+    verifyBeforeWrite,
     dryRun: options.dryRun,
   });
 
@@ -471,7 +456,6 @@ export async function transitionTask(
   }
 
   const result = await applyTaskTransition({
-    workSetPreflight: options.workSetPreflight,
     task,
     claimId: options.claimId,
     rootDir,
