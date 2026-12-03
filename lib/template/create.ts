@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { open, readFile, realpath, unlink } from "node:fs/promises";
 import path from "node:path";
+import { ValidationError } from "ajv";
 import yaml from "js-yaml";
 import { TaskCommandError } from "../task/errors.js";
 import { selectedSchemaRegistry, PACKAGE_ROOT } from "../work-management/frontmatter-lint.js";
@@ -36,7 +37,19 @@ export async function createDocument({ template, root, payload, output }: Create
   const registry = selectedSchemaRegistry(root, [metadata.$schema, metadata.$content_schema]);
   for (const [ref, value] of [[metadata.$schema, frontmatter], [metadata.$content_schema, request.content]]) {
     const validate = await registry.compileSelected(ref);
-    if (!validate(value)) throw new Error(`${ref}: ${registry.errorsText(validate.errors)}`);
+    let errors;
+    try {
+      const result = validate(value);
+      if (result !== false) {
+        await result; // Async validators resolve to the input or reject with ValidationError.
+        continue;
+      }
+      errors = validate.errors;
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      errors = error.errors as typeof validate.errors;
+    }
+    throw new Error(`${ref}: ${registry.errorsText(errors)}`);
   }
   const id = projectedDocumentIdentity(frontmatter)?.nodeId;
   if (!id || id.endsWith(":")) throw new Error("Creation requires a nonempty canonical frontmatter.id");

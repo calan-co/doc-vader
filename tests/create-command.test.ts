@@ -30,6 +30,14 @@ function create(root: string, command = ["create", "--template", "work-item"], d
     "--root", root, "--payload", input, "--output", dest], { encoding: "utf8", env: { ...process.env, NODE_NO_WARNINGS: "1" } });
 }
 
+function builtCreate(root: string, command = ["create", "--template", "work-item"]) {
+  const env = { ...process.env };
+  delete env.NODE_NO_WARNINGS;
+  delete env.NODE_OPTIONS;
+  return spawnSync(process.execPath, ["dist/cli/doc-vader.js", ...command,
+    "--root", root, "--payload", "request.json", "--output", output], { encoding: "utf8", env });
+}
+
 it("creates a Work Item from the named template and reports its project-relative path", () => {
   const root = project();
   const result = create(root);
@@ -111,28 +119,30 @@ it.each([
   ["id", "docs/nested/duplicate.md", "---\nid: wi-123\n---\n"],
   ["id", "backlog/bom.md", "\uFEFF---\r\nid: wi-123\r\n---\r\n"],
   ["path", output, "Already here\n"],
-])("rejects an existing %s at %s without modifying it", (reason, existing, text) => {
+])("built create rejects an existing %s at %s without modifying it", (reason, existing, text) => {
   const root = project();
   mkdirSync(path.dirname(path.join(root, existing)), { recursive: true });
   writeFileSync(path.join(root, existing), text);
-  const result = create(root);
+  const result = builtCreate(root);
   expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
   expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: "CREATE_COLLISION",
     details: { reason, id: "wi-123", path: existing } } });
-  expect(readFileSync(path.join(root, existing), "utf8")).toBe(text);
+  expect(readFileSync(path.join(root, existing))).toEqual(Buffer.from(text));
   if (existing !== output) expect(() => readFileSync(path.join(root, output))).toThrow(/ENOENT/);
 });
 
 it.each([
-  ["content", { ...payload, content: { ...payload.content, tasks: [] } }, output],
-  ["frontmatter", { ...payload, frontmatter: { ...payload.frontmatter, priority: "unknown" } }, output],
-  ["template metadata", { ...payload, frontmatter: { ...payload.frontmatter, $content_schema: "other.json" } }, output],
-  ["initial state", { ...payload, frontmatter: { ...payload.frontmatter, lifecycle: "active", status: "ready", status_reason: "approved" } }, output],
-] as const)("rejects invalid %s without leaving a file or directory", (_, request, dest) => {
+  ["content", { ...payload, content: { ...payload.content, tasks: [] } }],
+  ["frontmatter", { ...payload, frontmatter: { ...payload.frontmatter, priority: "unknown" } }],
+  ["template metadata", { ...payload, frontmatter: { ...payload.frontmatter, $content_schema: "other.json" } }],
+  ["initial state", { ...payload, frontmatter: { ...payload.frontmatter, lifecycle: "active", status: "ready", status_reason: "approved" } }],
+] as const)("built create rejects invalid %s without leaving a file or directory", (_, request) => {
   const root = project();
   writeFileSync(path.join(root, "request.json"), JSON.stringify(request));
-  const result = create(root, undefined, dest);
+  const result = builtCreate(root);
   expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
   expect(JSON.parse(result.stderr).error.code).toBe("CREATE_FAILED");
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
 });
@@ -219,6 +229,29 @@ it.each([undefined, "", "   ", 123, "not-a-work-item-id", "wi:wi-"])("work creat
   expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED", message: expect.stringContaining("frontmatter.id") });
   expect(result.stdout).toBe("");
   expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+});
+
+it.each([false, true])("built work create validates an async project schema (owner present: %s)", hasOwner => {
+  const root = project(), ref = "schemas/work-management/frontmatter/work-item.json";
+  mkdirSync(path.join(root, path.dirname(ref)), { recursive: true });
+  writeFileSync(path.join(root, ref), JSON.stringify({ $async: true, type: "object", required: ["owner"] }));
+  if (hasOwner) writeFileSync(path.join(root, "request.json"), JSON.stringify({
+    ...payload, frontmatter: { ...payload.frontmatter, owner: "example" },
+  }));
+
+  const result = builtCreate(root, ["work", "create"]);
+  if (hasOwner) {
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ id: "wi-123", path: output });
+    expect(readdirSync(path.join(root, "backlog"))).toEqual([path.basename(output)]);
+    expect(matter(readFileSync(path.join(root, output), "utf8")).data.owner).toBe("example");
+  } else {
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(JSON.parse(result.stderr).error).toMatchObject({ code: "CREATE_FAILED",
+      message: `${ref}: data must have required property 'owner'` });
+    expect(readdirSync(path.join(root, "backlog"))).toEqual([]);
+  }
 });
 
 it("validates against the declared project's schema before falling back to packaged schemas", () => {

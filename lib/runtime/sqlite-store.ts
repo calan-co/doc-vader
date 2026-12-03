@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -1585,6 +1585,7 @@ export class RuntimeSqliteStore {
     this.rootDir = path.resolve(options.rootDir ?? process.cwd());
     this.databasePath = resolveRuntimeDatabasePath(this.rootDir, options);
     mkdirSync(path.dirname(this.databasePath), { recursive: true });
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
     this.database = new DatabaseSync(this.databasePath, {
       timeout: RUNTIME_SQLITE_BUSY_TIMEOUT_MS,
     });

@@ -2,7 +2,7 @@ import matter from "gray-matter";
 import { promises as fs } from "node:fs";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
   type RuntimeClaimRecord,
   type RuntimeScopeLockRecord,
@@ -992,6 +992,7 @@ function readRuntimeProjectionState(rootDir: string): RuntimeProjectionState {
 
   let database: DatabaseSync | undefined;
   try {
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
     database = new DatabaseSync(databasePath, { readOnly: true });
     const claims = hasDatabaseObject(database, "runtime_claims")
       ? (database.prepare(
