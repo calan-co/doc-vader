@@ -991,7 +991,14 @@ export async function transitionWorkItem(
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const config = await loadConsumerConfig(rootDir, options.consumerConfig);
   const filePath = await resolveWorkItemFile(rootDir, config, options.id);
-  const document = await readMarkdown(filePath);
+  return transitionWorkItemDocument(options, await readMarkdown(filePath));
+}
+
+export async function transitionWorkItemDocument(
+  options: TransitionWorkItemOptions,
+  document: MarkdownDocument,
+): Promise<TransitionWorkItemResult> {
+  const { filePath } = document;
   const status = normalizeStatus(options.status);
   assertNoUncheckedCompletionCriteria(document, status);
   const lifecycle = ["completed", "aborted"].includes(status)

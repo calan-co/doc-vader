@@ -15,8 +15,25 @@ function project(pr?: string, fault = '') {
   const hook = path.join(root,'.git','transport.cjs');
   const run = (...args: string[]) => spawnSync(process.execPath, ['--require',hook,cli, ...args], { cwd: root, encoding: 'utf8', input: JSON.stringify(payload) });
   git('init','-b','staging'); git('config','user.name','Fixture'); git('config','user.email','fixture@example.org');
-  const evidence = '---\ntype: record\nid: record:ci\n---\n## Subject References\n\n- wi-123\n';
+  const subjects = fault === 'notes-complete' ? '## Subject References\n\n- wi-other\n\n## Notes\n\n- wi-123' :
+    fault === 'example-complete' ? '## Subject References\n\n```text\n- wi-123\n```' : '## Subject References\n\n- wi-123';
+  const evidence = `---\ntype: record\nid: record:ci\n---\n${subjects}\n`;
   writeFileSync(path.join(root,'.gitignore'), '.doc-vader/runtime/\n' + (fault === 'ignored-complete' ? `${record}\n` : ''));
+  if (fault.startsWith('config-')) {
+    const cfg = '.doc-vader/backlog-consumer.json';
+    mkdirSync(path.join(root,'.doc-vader'));
+    const config = JSON.stringify({roots:{records:'published-evidence'}});
+    if (fault === 'config-symlink-complete') {
+      writeFileSync(path.join(root,'alternate.json'),config); git('add','alternate.json');
+      symlinkSync('../alternate.json',path.join(root,cfg)); git('add',cfg);
+    } else {
+      writeFileSync(path.join(root,cfg),config);
+      if (fault === 'config-local-complete') writeFileSync(path.join(root,'.git/info/exclude'),`${cfg}\n`);
+      else git('add',cfg);
+    }
+    mkdirSync(path.join(root,'published-evidence'));
+    writeFileSync(path.join(root,'published-evidence/record-ci.md'),evidence); git('add','published-evidence');
+  }
   if (fault === 'base-complete') {
     mkdirSync(path.join(root,'backlog/records'),{recursive:true});
     writeFileSync(path.join(root,record),evidence); git('add',record);
@@ -29,18 +46,23 @@ function project(pr?: string, fault = '') {
     if (fault === 'symlink-complete') {
       writeFileSync(path.join(root,'.git','fixture-record'),evidence);
       symlinkSync('../../.git/fixture-record',path.join(root,record));
-    } else writeFileSync(path.join(root,record),evidence);
+    } else if (!fault.startsWith('config-')) writeFileSync(path.join(root,record),evidence);
     writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('  pull_requests:',"  evidence: ['[[record-ci]]']\n  pull_requests:"));
-    if (fault !== 'ignored-complete') git('add',record);
+    if (fault !== 'ignored-complete' && !fault.startsWith('config-')) git('add',record);
   }
-  if (fault === 'duplicate' || fault === 'non-wi') {
+  const collision = fault.startsWith('duplicate') || fault.startsWith('non-wi');
+  if (collision) {
     const decoy = 'backlog/001-other.md';
     const original = readFileSync(path.join(root,wi),'utf8');
-    writeFileSync(path.join(root,decoy), fault === 'duplicate' ? original.replace('wi-123','work-item:123') : original.replace('type: work-item','type: record'));
+    writeFileSync(path.join(root,decoy), fault.startsWith('duplicate') ? original.replace('wi-123','work-item:123') : original.replace('type: work-item','type: record'));
     git('add',decoy);
   }
   git('remote','add','origin','https://github.com/example/repo.git');
-  git('add',wi); git('commit','-m','add WI');
+  if (fault === 'local-wi') {
+    writeFileSync(path.join(root,'.git/info/exclude'),`${wi}\n`);
+    writeFileSync(path.join(root,'feature.txt'),'Fixture change\n'); git('add','feature.txt');
+  } else git('add',wi);
+  git('commit','-m','feature');
   const repo = { id: 19, full_name: 'example/repo' }, url = 'https://github.com/example/repo/pull/91';
   const meta = {id:77,number:91,state:'open',html_url:url,head:{ref:'feature/123',sha:git('rev-parse','HEAD'),repo},base:{ref:'staging',sha:git('rev-parse','staging'),repo}};
   const remote = path.join(root,'.git','fixture.git'); git('clone','--bare',root,remote);
@@ -56,7 +78,7 @@ function project(pr?: string, fault = '') {
     return exec(bin,args,opts); };require('node:module').syncBuiltinESMExports();`);
   const claim = run('work','claim','wi-123','--json'); expect(claim.status,claim.stderr).toBe(0);
   const token = JSON.parse(claim.stdout).claimToken;
-  const locks = run('lock','create','--claim',token,wi,record,...(['duplicate','non-wi'].includes(fault) ? ['backlog/001-other.md'] : []),'--json'); expect(locks.status,locks.stderr).toBe(0);
+  const locks = run('lock','create','--claim',token,wi,record,...(fault === 'local-wi' ? ['feature.txt'] : []),...(collision ? ['backlog/001-other.md'] : []),'--json'); expect(locks.status,locks.stderr).toBe(0);
   return {root,git,run,token};
 }
 it('fails closed before evidence writes if local edits drift from the provider head', { timeout: 30_000 }, () => {
@@ -65,6 +87,13 @@ it('fails closed before evidence writes if local edits drift from the provider h
   const result = run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
   expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('WORK_PR_SCOPE_DIRTY');
   expect(readFileSync(target,'utf8')).toBe(dirty); expect(existsSync(path.join(root,record))).toBe(false);
+});
+it('requires the existing Work Item, but not the new Record, in the pinned head', {timeout:30_000}, () => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91','local-wi');
+  const before=readFileSync(path.join(root,wi));
+  const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('WORK_PR_SCOPE_INVALID');
+  expect(readFileSync(path.join(root,wi))).toEqual(before); expect(existsSync(path.join(root,record))).toBe(false);
 });
 it('uses Git three-dot paths as inputs and separately locks generated record and WI outputs', {timeout:30_000}, () => {
   const {root,git,run,token}=project('https://github.com/example/repo/pull/91');
@@ -108,6 +137,25 @@ it.each(['ignored-complete','symlink-complete','base-complete'])('validates %s e
     expect(readFileSync(path.join(root,wi))).toEqual(before);
   }
 });
+it.each(['notes-complete','example-complete'])('requires a formal Subject References item for %s', {timeout:30_000}, fault => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  const before = readFileSync(path.join(root,wi));
+  const result=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(result.status,result.stderr).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_INVALID_EVIDENCE');
+  expect(readFileSync(path.join(root,wi))).toEqual(before);
+});
+it.each(['config-local-complete','config-symlink-complete','config-pinned-complete'])('uses only the pinned canonical consumer config: %s', {timeout:30_000}, fault => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  const before = readFileSync(path.join(root,wi));
+  const result=run('work','complete','wi-123','--claim',token,'--dry-run','--json');
+  if (fault === 'config-pinned-complete') expect(result.status,result.stderr).toBe(0);
+  else {
+    expect(result.status,result.stderr).toBe(1);
+    expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_INVALID_EVIDENCE');
+  }
+  expect(readFileSync(path.join(root,wi))).toEqual(before);
+});
 it('work complete validates the same pinned scope, including on dry run', {timeout:30_000}, () => {
   const {root,git,run,token}=project('https://github.com/example/repo/pull/91','complete');
   const args = ['work','complete','wi-123','--claim',token,'--evidence','record:ci','--actual','3','--completed-date','2026-10-24','--json'];
@@ -118,6 +166,16 @@ it('work complete validates the same pinned scope, including on dry run', {timeo
     expect(JSON.parse(result.stdout)).toMatchObject({prScope:{head:git('rev-parse','HEAD'),base:git('rev-parse','staging'),inputs:[wi,record],outputs:[wi]},workItem:{dryRun:dry,frontmatter:{status:'completed',actual:3,completed_date:'2026-10-24',links:{evidence:['[[record-ci]]']}}}});
     if (dry) expect(readFileSync(path.join(root,wi))).toEqual(before);
     else expect(readFileSync(path.join(root,wi),'utf8')).toContain('status: completed');
+  }
+});
+it.each(['duplicate-complete','non-wi-complete'])('work complete rejects ambiguous canonical identity: %s', {timeout:30_000}, fault => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  const files = [wi,'backlog/001-other.md'].map(file=>path.join(root,file));
+  const before = files.map(file=>readFileSync(file));
+  for (const extra of [['--dry-run'],[]]) {
+    const result=run('work','complete','wi-123','--claim',token,'--json',...extra);
+    expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('WORK_SET_TARGET');
+    expect(files.map(file=>readFileSync(file))).toEqual(before);
   }
 });
 it('work complete rejects a retarget before writing final metadata', {timeout:30_000}, () => {

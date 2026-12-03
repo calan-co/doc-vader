@@ -466,7 +466,7 @@ export async function recordTaskEvidence(options: {
   const linkOptions = { rootDir, consumerConfig, id: claim.taskId, kind: 'evidence' as const, value: evidenceLink, canonicalTarget: !historical };
   const workItemPreflight = await linkWorkItem({ ...linkOptions, dryRun: true });
 
-  const binding = {root: rootDir, links: workItemPreflight.frontmatter.links, taskId: claim.taskId,
+  const binding = {root: rootDir, taskId: claim.taskId,
     claimId: options.claimId, workItem: workItemPreflight.filePath, newRecord: recordPreflight.filePath};
   const scope = historical ? undefined : auditPullRequestScope(binding);
   const runtimeAudit = historical && runRuntimeClaimCoverageAudit({

@@ -96,7 +96,7 @@ export async function setWorkState(root: string, workId: string, opts: { status:
       try {
         try { await handle.writeFile(serialized); await handle.sync(); } finally { await handle.close(); }
         if (await realpath(file) !== file || !(await readFile(file)).equals(bytes)) throw new Error('Work Item changed before commit');
-        if (scope) auditPullRequestScope({root,links:data.links,taskId:data.id,claimId:opts.claim!,workItem:file}, scope);
+        if (scope) auditPullRequestScope({root,taskId:data.id,claimId:opts.claim!,workItem:file}, scope);
         authorize();
         await rename(temp, file);
         committed = true;

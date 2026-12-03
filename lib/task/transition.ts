@@ -1,17 +1,19 @@
-import { execFileSync } from 'node:child_process';
-import matter from "gray-matter";
+import { remark } from 'remark';
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   transitionWorkItem,
+  transitionWorkItemDocument,
   loadConsumerConfig,
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
 import { evaluateTransition } from "../work-management/frontmatter-lint.js";
-import { auditPullRequestScope, type PullRequestScope } from '../work/pull-request-scope.js';
+import { auditPullRequestScope, matchingPinnedBlob, pinnedBlob, type PullRequestScope } from '../work/pull-request-scope.js';
 import { getClaimStatus } from "./claims.js";
 import { TaskCommandError } from "./errors.js";
-import { loadTaskModel } from "./model.js";
+import { resolveCanonicalItem } from '../work/canonical-item.js';
+import { parseDocumentFrontmatter } from '../work/projection.js';
+import { loadTaskModel, type TaskModel } from "./model.js";
 
 export interface TaskTransitionPayload {
   fromStatus?: string;
@@ -231,25 +233,49 @@ function hasEvidenceAssociation(
   taskId: string,
   claimId: string,
 ): boolean {
-  const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(
-    `^\\s*-\\s+(?:${escaped(taskId)}|claim:${escaped(claimId)})\\s*$`,
-    "m",
-  ).test(body);
+  let subjects = false;
+  for (const node of remark().parse(body).children) {
+    if (node.type === 'heading') {
+      subjects = node.depth === 2 && node.children.length === 1 &&
+        node.children[0].type === 'text' && node.children[0].value === 'Subject References';
+    } else if (subjects && node.type === 'list' && !node.ordered) {
+      for (const item of node.children) {
+        const [paragraph] = item.children;
+        if (item.children.length !== 1 || paragraph.type !== 'paragraph' || paragraph.children.length !== 1) continue;
+        const [subject] = paragraph.children;
+        if (subject.type === 'text' && [taskId, `claim:${claimId}`].includes(subject.value)) return true;
+      }
+    }
+  }
+  return false;
 }
+
+async function completionCandidate(root: string, requested: string) {
+  const filePath = await resolveCanonicalItem(root, requested);
+  const bytes = await fs.readFile(filePath);
+  const { data, content } = parseDocumentFrontmatter(bytes.toString());
+  if (data.type !== 'work-item' || typeof data.id !== 'string' || typeof data.status !== 'string') {
+    throw new TaskCommandError('WORK_SET_TARGET', 'Expected a typed Work Item with an id and status.');
+  }
+  return {
+    filePath, bytes, id: data.id, status: data.status,
+    statusReason: typeof data.status_reason === 'string' ? data.status_reason : undefined,
+    document: { filePath, frontmatter: data, body: content },
+  };
+}
+type CompletionCandidate = Awaited<ReturnType<typeof completionCandidate>>;
 
 async function checkCompletedTransition(
   rootDir: string,
   consumerConfig: string,
-  task: Awaited<ReturnType<typeof loadTaskModel>>,
+  task: CompletionCandidate,
   claimId: string,
   proposedEvidence: readonly string[] = [],
 ): Promise<PullRequestScope> {
-  const raw = await fs.readFile(path.resolve(rootDir, task.filePath), "utf8");
-  const parsed = matter(raw);
+  const links = task.document.frontmatter.links;
   const existingEvidence: string[] = (
-    Array.isArray(parsed.data?.links?.evidence)
-      ? (parsed.data.links.evidence as unknown[])
+    Array.isArray(links?.evidence)
+      ? (links.evidence as unknown[])
       : []
   ).filter(
     (entry): entry is string =>
@@ -264,9 +290,19 @@ async function checkCompletedTransition(
     );
   }
 
-  const scope = auditPullRequestScope({ root: rootDir, links: parsed.data.links, taskId: task.id, claimId, workItem: task.filePath });
-  const config = await loadConsumerConfig(rootDir, consumerConfig);
-  const recordsDir = path.resolve(rootDir, config.roots.records);
+  const scope = auditPullRequestScope({ root: rootDir, taskId: task.id, claimId, workItem: task.filePath, candidateBytes: task.bytes });
+  const canonicalConfig = '.doc-vader/backlog-consumer.json';
+  let recordsDir: string;
+  try {
+    if (path.resolve(rootDir, consumerConfig) !== path.resolve(rootDir, canonicalConfig)) throw new Error('Unexpected consumer config path');
+    const config = matchingPinnedBlob(rootDir, scope.head, canonicalConfig);
+    const defaults = await loadConsumerConfig(rootDir);
+    const records = (config && JSON.parse(config.toString()).roots?.records) ?? defaults.roots.records;
+    if (typeof records !== 'string' || !records.trim() || path.isAbsolute(records)) throw new Error('Expected a repository-relative records root');
+    recordsDir = path.resolve(rootDir, records);
+  } catch {
+    throw new TaskCommandError('TASK_TRANSITION_INVALID_EVIDENCE', 'Completion requires a records root from the canonical pinned consumer config or its defaults.');
+  }
   for (const reference of evidence) {
     const basename = evidenceRecordBasename(reference);
     if (!basename || !/^record-[a-zA-Z0-9]+(?:[_-][a-zA-Z0-9]+)*$/.test(basename)) {
@@ -276,15 +312,13 @@ async function checkCompletedTransition(
         { evidence: reference },
       );
     }
-    let record: ReturnType<typeof matter>;
+    let record: ReturnType<typeof parseDocumentFrontmatter>;
     try {
       const relative = path.relative(rootDir, path.join(recordsDir, `${basename}.md`)).split(path.sep).join('/');
       if (relative.startsWith('../') || path.isAbsolute(relative)) throw new Error('Records root outside worktree');
-      const git = (...args: string[]) => execFileSync('git', args, { cwd: rootDir, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] });
-      const entry = git('--literal-pathspecs','ls-tree','-z',scope.head,'--',relative);
-      const blob = /^(?:100644|100755) blob ([0-9a-f]{40})\t/.exec(entry);
-      if (!blob || entry !== `${blob[0]}${relative}\0`) throw new Error('Not a regular blob');
-      record = matter(git('cat-file','blob',blob[1]));
+      const blob = pinnedBlob(rootDir, scope.head, relative);
+      if (!blob) throw new Error('No pinned record');
+      record = parseDocumentFrontmatter(blob.toString());
     } catch {
       throw new TaskCommandError(
         "TASK_TRANSITION_INVALID_EVIDENCE",
@@ -307,7 +341,7 @@ async function checkCompletedTransition(
 }
 
 async function applyTaskTransition(options: {
-  task: Awaited<ReturnType<typeof loadTaskModel>>;
+  task: TaskModel | CompletionCandidate;
   claimId: string;
   rootDir: string;
   consumerConfig: string;
@@ -369,7 +403,7 @@ async function applyTaskTransition(options: {
   let prScope: PullRequestScope | undefined;
   let verifyBeforeWrite: ((file: string) => void) | undefined;
   const evidence = options.evidence?.map(normalizeEvidenceReference);
-  if (toStatus === "completed") {
+  if ('document' in options.task) {
     prScope = await checkCompletedTransition(
       options.rootDir,
       options.consumerConfig,
@@ -378,10 +412,10 @@ async function applyTaskTransition(options: {
       evidence,
     );
     const pinned = prScope;
-    verifyBeforeWrite = workItem => { auditPullRequestScope({ root: options.rootDir, links: { pull_requests: [pinned.pr] }, taskId: options.task.id, claimId: options.claimId, workItem }, pinned); };
+    verifyBeforeWrite = workItem => { auditPullRequestScope({ root: options.rootDir, taskId: options.task.id, claimId: options.claimId, workItem }, pinned); };
   }
 
-  const workItem = await transitionWorkItem({
+  const transition = {
     rootDir: options.rootDir,
     consumerConfig: options.consumerConfig,
     id: options.task.id,
@@ -393,7 +427,10 @@ async function applyTaskTransition(options: {
     evidence,
     verifyBeforeWrite,
     dryRun: options.dryRun,
-  });
+  };
+  const workItem = 'document' in options.task
+    ? await transitionWorkItemDocument(transition, options.task.document)
+    : await transitionWorkItem(transition);
 
   return {
     taskId: options.task.id,
@@ -443,10 +480,10 @@ export async function transitionTask(
     );
   }
 
-  const task = await loadTaskModel(options.taskId ?? claim.taskId, {
-    rootDir,
-    backlogDir: options.backlogDir,
-  });
+  const requested = options.taskId ?? claim.taskId;
+  const task = normalizeStatus(options.status) === 'completed'
+    ? await completionCandidate(rootDir, requested)
+    : await loadTaskModel(requested, { rootDir, backlogDir: options.backlogDir });
   if (task.id !== claim.taskId) {
     throw new TaskCommandError(
       "TASK_TRANSITION_CLAIM_MISMATCH",
