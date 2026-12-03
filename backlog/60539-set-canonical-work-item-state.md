@@ -3,13 +3,14 @@ type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
 $content_schema: schemas/work-management/content/work-item.json
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 id: wi-60539
 title: Set canonical Work Item state with transition receipts
 priority: critical
 subtype: task
-tags: [afk]
+tags:
+  - afk
 links:
   depends_on:
     - '[[60538-add-template-backed-dv-create]]'
@@ -27,6 +28,20 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60539
+    at: '2026-12-03T19:33:41.018Z'
+    before_sha256: 6fa650245a0a995a5acdbfce91693318cc5d0b43d3a3ef30ef3b083daf5d2dc7
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: 32908f8257afe15d083ab196966f019b2a15ab2968bcc318dc57a970b9d67368
 ---
 
 ## Goal

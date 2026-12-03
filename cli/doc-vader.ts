@@ -76,6 +76,7 @@ import {
 } from "../lib/work-management/frontmatter-lint.js";
 import { main as runStatusReasonCompatibility } from "../lib/work-management/status-reason-compatibility.js";
 import { registerInitCommand } from "../lib/init/command.js";
+import { setWorkState } from "../lib/work/set-state.js";
 import { createDocument } from "../lib/template/create.js";
 import {
   claimWork as claimTask,
@@ -2405,6 +2406,22 @@ const workCommand = program
   .alias("task");
 registerWorkCommandSurface(workCommand);
 registerCreateCommand(workCommand, "work-item");
+workCommand.command("set <work-id>")
+  .configureOutput({ outputError: (message, write) => write(JSON.stringify({ error: { code: 'WORK_SET_INVALID_ARGUMENT', message: message.trim() } }) + '\n') })
+  .description("Commit and verify a profile-approved state transition with a same-item receipt")
+  .requiredOption("--status <status>", "Target status")
+  .requiredOption("--reason <reason>", "Target status reason")
+  .option("--claim <token>", "Active claim for this Work Item (execution and terminal transitions)")
+  .option("--json", "Emit JSON (default)")
+  .action(async (id, opts) => {
+    try {
+      printTaskJson(await setWorkState(resolveGitRoot(), id, opts));
+    } catch (error) {
+      failTaskCommand(error instanceof TaskCommandError ? error : new TaskCommandError(
+        "WORK_SET_FAILED", error instanceof Error ? error.message : String(error),
+      ), true);
+    }
+  });
 
 // --- DOMAIN: lock ---
 const lock = program.command("lock").description("Runtime file lock commands");

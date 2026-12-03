@@ -64,6 +64,7 @@ function workCommandTree(): readonly WorkCommandInventoryDefinition[] {
     ...actions,
     { name: "record" },
     { name: "create" },
+    { name: "set" },
   ];
 }
 

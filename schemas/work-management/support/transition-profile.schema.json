@@ -272,6 +272,7 @@
         "decision": {
           "const": "allow"
         },
+        "edgeCategory": { "enum": ["admission", "execution", "terminal"] },
         "note": {
           "type": "string"
         }
