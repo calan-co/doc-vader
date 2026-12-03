@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { access, lstat, mkdir, open, readFile, realpath, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import yaml from 'js-yaml';
+import { loadSqliteForJsonCommand } from '../runtime/sqlite-json.js';
 import { transitionTask } from '../task/transition.js';
 import { getClaimStatus } from '../task/claims.js';
 import { TaskCommandError } from '../task/errors.js';
@@ -10,23 +11,11 @@ import { loadSchemas } from '../work-management/frontmatter-lint.js';
 import { resolveStateVector } from '../work-management/transition-profile.js';
 import { evaluateTransition } from '../work-management/state-transition-evaluator.js';
 import { collectMarkdownFiles, DEFAULT_WORKSPACE_DIRS, parseDocumentFrontmatter, projectedDocumentIdentity } from './projection.js';
+import { auditPullRequestScope, type PullRequestScope } from './pull-request-scope.js';
 import { canonicalizeWorkItemScopeRef } from './scope-ref.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const schema = 'schemas/work-management/frontmatter/work-item.json';
-
-// Node 22 announces node:sqlite on first load. Keep this command's JSON channel clean,
-// without suppressing other diagnostics or changing the process-wide warning mode.
-function loadSqliteForJsonCommand() {
-  const emit = process.emitWarning;
-  try {
-    process.emitWarning = function (warning, ...args) {
-      if (warning === 'SQLite is an experimental feature and might change at any time' && args[0] === 'ExperimentalWarning') return;
-      return Reflect.apply(emit, process, [warning, ...args]);
-    } as typeof emit;
-    process.getBuiltinModule('node:sqlite');
-  } finally { process.emitWarning = emit; }
-}
 
 async function resolveItem(root: string, id: string) {
   const matches: string[] = [];
@@ -101,23 +90,27 @@ export async function setWorkState(root: string, workId: string, opts: { status:
         }
       };
       await authorize();
-      const receipt = { item: id, at: new Date().toISOString(), before_sha256: digest(old), category: rule.edgeCategory, rule: rule.id, from, to, ...(opts.claim ? { claim_sha256: digest(opts.claim) } : {}) };
+      let scope: PullRequestScope | undefined;
+      const transition = { item: id, at: new Date().toISOString(), before_sha256: digest(old), category: rule.edgeCategory, rule: rule.id, from, to, ...(opts.claim ? { claim_sha256: digest(opts.claim) } : {}) };
       // The existing terminal preflight owns evidence, changed-file coverage and checklist policy.
       // It must never perform the actual write: state and receipt have one commit point below.
       if (terminal) {
-        const checked = await transitionTask({ taskId: data.id, claimId: opts.claim!, status: opts.status, statusReason: opts.reason, rootDir: root, dryRun: true });
+        const checked = await transitionTask({ taskId: data.id, claimId: opts.claim!, status: opts.status, statusReason: opts.reason, rootDir: root, dryRun: true, workSetPreflight: true });
+        scope = checked.prScope;
         if (path.resolve(root, checked.workItem.filePath) !== file) throw new Error('Terminal preflight resolved a different Work Item');
       }
+      const receipt = { ...transition, ...(scope ? {pr_scope: scope} : {}) };
       const candidate = { ...data, ...to, ...(terminal ? { completed_date: data.completed_date ?? receipt.at.slice(0, 10) } : {}), transition_receipts: [...(data.transition_receipts ?? []), receipt] };
       await check(candidate);
       const serialized = header[1] + yaml.dump(candidate, { noRefs: true, lineWidth: -1 }).replaceAll('\n', header[2]) + header[3] + old.slice(header[0].length);
-      const temp = path.join(backlog, `.work-set-${randomUUID()}.tmp`);
+      const temp = path.join(scope ? runtime : backlog, `.work-set-${randomUUID()}.tmp`);
       await access(file, constants.W_OK);
       const handle = await open(temp, 'wx', (await lstat(file)).mode & 0o777);
       try {
         try { await handle.writeFile(serialized); await handle.sync(); } finally { await handle.close(); }
         if (await realpath(file) !== file || !(await readFile(file)).equals(bytes)) throw new Error('Work Item changed before commit');
         await authorize();
+        if (scope) auditPullRequestScope({root,links:data.links,taskId:data.id,claimId:opts.claim!,workItem:file}, scope);
         await rename(temp, file);
         committed = true;
       } finally { if (!committed) await unlink(temp); }

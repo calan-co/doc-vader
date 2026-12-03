@@ -110,6 +110,19 @@
           "item": { "type": "string", "minLength": 1 },
           "at": { "type": "string", "format": "date-time" },
           "before_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "pr_scope": {
+            "type": "object", "additionalProperties": false,
+            "required": ["pr", "prId", "repoId", "source", "target", "base", "head", "inputs", "outputs", "digest"],
+            "properties": {
+              "pr": {"type":"string", "format":"uri"},
+              "prId": {"type":"integer", "minimum":1}, "repoId": {"type":"integer", "minimum":1},
+              "source": {"type":"string", "minLength":1}, "target": {"type":"string", "minLength":1},
+              "base": {"type":"string", "pattern":"^[a-f0-9]{40}$"}, "head": {"type":"string", "pattern":"^[a-f0-9]{40}$"},
+              "inputs": {"type":"array", "minItems":1, "uniqueItems":true, "items":{"type":"string", "minLength":1}},
+              "outputs": {"type":"array", "minItems":1, "uniqueItems":true, "items":{"type":"string", "minLength":1}},
+              "digest": {"type":"string", "pattern":"^[a-f0-9]{64}$"}
+            }
+          },
           "claim_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "category": { "enum": ["admission", "execution", "terminal"] },
           "rule": { "type": "string", "minLength": 1 },

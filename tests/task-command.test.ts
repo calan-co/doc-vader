@@ -83,6 +83,8 @@ afterEach(() => {
   }
 });
 
+import { publishWorkPr } from './helper/published-work-pr.js';
+
 async function mkTmpRoot(): Promise<string> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "doc-vader-task-"));
   await fs.mkdir(path.join(root, "backlog"), { recursive: true });
@@ -4573,22 +4575,12 @@ status: ready
 tags:
   - afk`,
       );
-      const claim = await claimTask("wi-205", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-205", [
+      const token = acquireRuntimeTaskClaim(root, "wi-205", [
         path.join(root, "backlog", "205-record.md"),
         path.join(root, "backlog", "records", "record-wi-205-evidence.md"),
       ]);
 
-      const result = await recordTaskEvidence({
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        claimId: claim.claimId,
-        type: "test-result",
-        payload: validateTaskRecordPayload({
+      const result = JSON.parse(runCli(root, ['work','record','--claim',token,'--type','test-result','--payload','-','--json'], JSON.stringify(validateTaskRecordPayload({
           id: "record:wi-205-evidence",
           summary: "Task validation passed",
           observation: "Focused tests passed",
@@ -4597,8 +4589,7 @@ tags:
           supportingRefs: ["supporting-doc"],
           findings: ["No regressions"],
           notes: ["Recorded by task command"],
-        }),
-      });
+        })), publishWorkPr(root,'205-record.md')));
 
       expect(result).toMatchObject({
         taskId: "wi-205",
@@ -4663,7 +4654,7 @@ tags:
     }
   });
 
-  it("supports task record payloads from CLI file and stdin", async () => {
+  it.each(['file','stdin'])('supports task record payloads from CLI %s', async input => {
     const root = await mkTmpRoot();
     try {
       await writeTask(
@@ -4677,12 +4668,7 @@ status: ready
 tags:
   - afk`,
       );
-      const claim = await claimTask("wi-206", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-206", [
+      const token = acquireRuntimeTaskClaim(root, "wi-206", [
         path.join(root, "backlog", "206-record-cli.md"),
         path.join(root, "backlog", "records", "record-wi-206-file.md"),
       ]);
@@ -4696,61 +4682,8 @@ tags:
           outcome: "pass",
         }),
       );
-      const fileResult = JSON.parse(
-        runCli(root, [
-          "task",
-          "record",
-          "--claim",
-          claim.claimId,
-          "--type",
-          "test-result",
-          "--payload",
-          payloadPath,
-          "--json",
-        ]),
-      );
-      expect(fileResult.evidenceLink).toBe("[[record-wi-206-file]]");
-      await releaseClaim(claim.claimId, {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-      });
-      const secondClaim = await claimTask("wi-206", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-b",
-      });
-      acquireRuntimeTaskClaim(
-        root,
-        "wi-206",
-        [
-          path.join(root, "backlog", "206-record-cli.md"),
-          path.join(root, "backlog", "records", "record-wi-206-stdin.md"),
-        ],
-        "agent-b",
-      );
-      const stdinResult = JSON.parse(
-        runCli(
-          root,
-          [
-            "task",
-            "record",
-            "--claim",
-            secondClaim.claimId,
-            "--type",
-            "test-result",
-            "--payload",
-            "-",
-            "--json",
-          ],
-          JSON.stringify({
-            id: "record:wi-206-stdin",
-            summary: "Stdin payload",
-            observation: "Stdin payload recorded",
-            outcome: "pass",
-          }),
-        ),
-      );
-      expect(stdinResult.evidenceLink).toBe("[[record-wi-206-stdin]]");
+      const result = JSON.parse(runCli(root, ['task','record','--claim',token,'--type','test-result','--payload',input === 'file' ? payloadPath : '-','--json'], await fs.readFile(payloadPath,'utf8'),publishWorkPr(root,'206-record-cli.md')));
+      expect(result.evidenceLink).toBe('[[record-wi-206-file]]');
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -4804,12 +4737,7 @@ tags:
         stdio: "ignore",
       });
 
-      const claim = await claimTask("wi-206-record-worktree", {
-        rootDir: worktreeRoot,
-        claimStorePath: claimStorePath(worktreeRoot),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(worktreeRoot, "wi-206-record-worktree", [
+      const token = acquireRuntimeTaskClaim(worktreeRoot, "wi-206-record-worktree", [
         path.join(worktreeRoot, "branch-change.md"),
         path.join(worktreeRoot, "backlog", "206-record-worktree.md"),
         path.join(
@@ -4829,7 +4757,7 @@ tags:
             "--worktree",
             worktreeRoot,
             "--claim",
-            claim.claimId,
+            token,
             "--type",
             "test-result",
             "--payload",
@@ -4841,7 +4769,7 @@ tags:
             summary: "Worktree evidence",
             observation: "The selected worktree receives the record.",
           }),
-          { DOC_VADER_TASK_CLAIM_STORE: claimStorePath(worktreeRoot) },
+          { ...publishWorkPr(worktreeRoot,'206-record-worktree.md'), DOC_VADER_TASK_CLAIM_STORE: claimStorePath(worktreeRoot) },
         ),
       ) as { record: { filePath: string } };
 
@@ -4995,7 +4923,7 @@ tags:
               observation:
                 "Runtime claim token accepted by the task record command.",
               outcome: "pass",
-            }),
+            }), publishWorkPr(root,'206-runtime-record.md'),
           ),
         ) as { taskId: string; evidenceLink: string };
 
@@ -5012,7 +4940,8 @@ tags:
           ),
           "utf8",
         );
-        expect(record).toContain(`- claim:${created.claimToken}`);
+        expect(record).toMatch(/- claim-sha256:[a-f0-9]{64}/);
+        expect(record).not.toContain(created.claimToken);
         expect(record).toContain("- wi-206-runtime-record");
         expect(record).toContain("- wi:206-runtime-record");
       } finally {
@@ -6083,7 +6012,7 @@ tags:
         claimStorePath: claimStorePath(root),
         holder: "agent-a",
       });
-      acquireRuntimeTaskClaim(root, "wi-210", [
+      const token = acquireRuntimeTaskClaim(root, "wi-210", [
         path.join(root, "backlog", "210-close.md"),
         path.join(root, "backlog", "records", "record-wi-210-close.md"),
       ]);
@@ -6093,7 +6022,7 @@ tags:
           "task",
           "record",
           "--claim",
-          claim.claimId,
+          token,
           "--type",
           "test-result",
           "--payload",
@@ -6105,7 +6034,7 @@ tags:
           summary: "Close validation",
           observation: "Evidence exists before close.",
           outcome: "pass",
-        }),
+        }), publishWorkPr(root,'210-close.md'),
       );
 
       expect(() =>
@@ -6246,7 +6175,7 @@ tags:
         branch: "feature/wi-208",
         worktreePath: root,
       });
-      acquireRuntimeTaskClaim(
+      const token = acquireRuntimeTaskClaim(
         root,
         "wi-208",
         [
@@ -6273,7 +6202,7 @@ tags:
             "task",
             "record",
             "--claim",
-            claim.claimId,
+            token,
             "--type",
             "test-result",
             "--payload",
@@ -6286,7 +6215,7 @@ tags:
             observation:
               "Ready, claim, show, prompt, record, and release passed.",
             outcome: "pass",
-          }),
+          }), publishWorkPr(root,'208-dogfood.md'),
         ),
       );
       expect(evidence).toMatchObject({
@@ -6322,6 +6251,7 @@ tags:
         "213-hook-bypass.md",
         `id: wi-213
 title: Hook Bypass
+links: { pull_requests: ['https://github.com/example/repo/pull/91'] }
 type: work-item
 lifecycle: active
 status: ready
@@ -6398,7 +6328,7 @@ tags:
           }),
           { HUSKY: "0" },
         ),
-      ).toThrow(/TASK_RECORD_CHANGED_FILE_LOCK_AUDIT_FAILED/);
+      ).toThrow(/WORK_PR_SCOPE_DIRTY/);
     } finally {
       store.close();
       await fs.rm(root, { recursive: true, force: true });

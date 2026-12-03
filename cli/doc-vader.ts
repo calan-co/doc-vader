@@ -76,6 +76,7 @@ import {
 } from "../lib/work-management/frontmatter-lint.js";
 import { main as runStatusReasonCompatibility } from "../lib/work-management/status-reason-compatibility.js";
 import { registerInitCommand } from "../lib/init/command.js";
+import { loadSqliteForJsonCommand } from '../lib/runtime/sqlite-json.js';
 import { setWorkState } from "../lib/work/set-state.js";
 import { createDocument } from "../lib/template/create.js";
 import {
@@ -2331,6 +2332,7 @@ function registerWorkCommandSurface(surface: Command): void {
           if (opts.json && opts.porcelain) {
             throw new Error("Use either --json or --porcelain, not both.");
           }
+          if (opts.json) loadSqliteForJsonCommand();
           const payload = await readRecordPayload(opts.payload, process.stdin);
           const historicalValues = [
             opts.historicalPr,

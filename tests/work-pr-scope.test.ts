@@ -1,0 +1,86 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterEach, expect, it } from 'vitest';
+
+const cli = path.resolve('dist/cli/doc-vader.js');
+const roots: string[] = [];
+const wi = 'backlog/123-test.md', record = 'backlog/records/record-ci.md';
+const payload = { id: 'record:ci', summary: 'Test results', observation: 'Tests passed' };
+function project(pr?: string, fault = '') {
+  const root = mkdtempSync(path.join(tmpdir(), 'pr-scope-')); roots.push(root);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
+  // Substitute only provider metadata and the Git transport. Local Git reads real commits.
+  const hook = path.join(root,'.git','transport.cjs');
+  const run = (...args: string[]) => spawnSync(process.execPath, ['--require',hook,cli, ...args], { cwd: root, encoding: 'utf8', input: JSON.stringify(payload) });
+  git('init','-b','staging'); git('config','user.name','Fixture'); git('config','user.email','fixture@example.org');
+  writeFileSync(path.join(root,'.gitignore'), '.doc-vader/runtime/\n'); git('add','.gitignore'); git('commit','-m','base');
+  git('switch','-c','feature/123'); mkdirSync(path.join(root,'backlog/records'),{recursive:true});
+  writeFileSync(path.join(root,wi),'---\nid: wi-123\ntitle: Example\ntype: work-item\nsubtype: task\npriority: medium\nlifecycle: active\nstatus: ready\nstatus_reason: auto\ntags: [afk]\n---\n\nExample\n');
+  if (pr) writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('tags: [afk]',`tags: [afk]\nlinks:\n  pull_requests: ['${pr}']`));
+  if (fault === 'complete') {
+    writeFileSync(path.join(root,record),'---\ntype: record\nid: record:ci\n---\n## Subject References\n\n- wi-123\n');
+    writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('  pull_requests:',"  evidence: ['[[record-ci]]']\n  pull_requests:")); git('add',record);
+  }
+  git('remote','add','origin','https://github.com/example/repo.git');
+  git('add',wi); git('commit','-m','add WI');
+  const repo = { id: 19, full_name: 'example/repo' }, url = 'https://github.com/example/repo/pull/91';
+  const meta = {id:77,number:91,state:'open',html_url:url,head:{ref:'feature/123',sha:git('rev-parse','HEAD'),repo},base:{ref:'staging',sha:git('rev-parse','staging'),repo}};
+  const remote = path.join(root,'.git','fixture.git'); git('clone','--bare',root,remote);
+  writeFileSync(hook, `const cp=require('node:child_process'), exec=cp.execFileSync, meta=${JSON.stringify(meta)}; let calls=0;
+    cp.execFileSync=(bin,args,opts)=>{ if(bin==='gh') {
+      if(!args.includes('repos/example/repo/pulls/91')) throw Error('Unexpected provider request');
+      calls++; if(${JSON.stringify(fault)}==='fork') meta.head.repo={id:30,full_name:'other/repo'};
+      if(${JSON.stringify(fault)}==='stale') meta.head.sha='0'.repeat(40);
+      if(${JSON.stringify(fault)}==='offline') throw Error('offline');
+      if(${JSON.stringify(fault)}==='retarget' && calls>1) meta.base.ref='main';
+      return JSON.stringify(meta);
+    } if(bin==='git' && (args.includes('fetch') || args.includes('ls-remote'))) args=args.map(a=>a==='origin'?${JSON.stringify(remote)}:a);
+    return exec(bin,args,opts); };require('node:module').syncBuiltinESMExports();`);
+  const claim = run('work','claim','wi-123','--json'); expect(claim.status,claim.stderr).toBe(0);
+  const token = JSON.parse(claim.stdout).claimToken;
+  const locks = run('lock','create','--claim',token,wi,record,'--json'); expect(locks.status,locks.stderr).toBe(0);
+  return {root,git,run,token};
+}
+it('fails closed before evidence writes if local edits drift from the provider head', { timeout: 30_000 }, () => {
+  const { root,run,token } = project('https://github.com/example/repo/pull/91');
+  const target = path.join(root,wi), dirty = readFileSync(target,'utf8')+'uncommitted\n'; writeFileSync(target,dirty);
+  const result = run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('WORK_PR_SCOPE_DIRTY');
+  expect(readFileSync(target,'utf8')).toBe(dirty); expect(existsSync(path.join(root,record))).toBe(false);
+});
+it('uses Git three-dot paths as inputs and separately locks generated record and WI outputs', {timeout:30_000}, () => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91');
+  const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(0); const {scope}=JSON.parse(result.stdout);
+  expect(scope).toMatchObject({pr:'https://github.com/example/repo/pull/91',head:git('rev-parse','HEAD'),base:git('rev-parse','staging'),inputs:[wi],outputs:[wi,record]});
+  expect(readFileSync(path.join(root,record),'utf8')).toContain(scope.digest);
+  expect(readFileSync(path.join(root,record),'utf8')).not.toContain(token);
+});
+it.each(['fork','stale','offline','unlocked-wi','unlocked-record'])('refuses %s without writing either output', {timeout:30_000}, fault => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  if (fault.startsWith('unlocked')) expect(run('lock','rm','--claim',token,fault==='unlocked-wi'?wi:record,'--json').status).toBe(0);
+  const before=readFileSync(path.join(root,wi)); const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status).toBe(1); expect(readFileSync(path.join(root,wi))).toEqual(before); expect(existsSync(path.join(root,record))).toBe(false);
+});
+it('commits the pinned input/output scope with a completed transition', { timeout: 30_000 }, () => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91','complete');
+  const result=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(result.status,result.stderr).toBe(0);
+  const scope=JSON.parse(result.stdout).receipt.pr_scope;
+  expect(scope).toMatchObject({inputs:[wi,record],outputs:[wi]}); expect(readFileSync(path.join(root,wi),'utf8')).toContain(scope.digest);
+});
+it('rejects provider retargeting between preflight and write', {timeout:30_000}, () => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91','retarget');
+  const before=readFileSync(path.join(root,wi)); const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status).toBe(1); expect(existsSync(path.join(root,record))).toBe(false); expect(readFileSync(path.join(root,wi))).toEqual(before);
+});
+afterEach(() => roots.splice(0).forEach(root => rmSync(root,{recursive:true,force:true})));
+it('refuses a claim-backed evidence write with no linked provider PR, even with every path locked', { timeout: 30_000 }, () => {
+  const {root,run,token} = project(), before = readFileSync(path.join(root,wi));
+  const result = run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PR_SCOPE_REQUIRED');
+  expect(existsSync(path.join(root,record))).toBe(false); expect(readFileSync(path.join(root,wi))).toEqual(before);
+});

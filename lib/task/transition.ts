@@ -8,6 +8,7 @@ import {
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
 import { evaluateTransition } from "../work-management/frontmatter-lint.js";
+import { auditPullRequestScope, type PullRequestScope } from '../work/pull-request-scope.js';
 import { getClaimStatus } from "./claims.js";
 import { TaskCommandError } from "./errors.js";
 import { loadTaskModel } from "./model.js";
@@ -30,6 +31,7 @@ export interface TaskTransitionPayload {
 export interface TaskTransitionOptions {
   claimId: string;
   taskId?: string;
+  workSetPreflight?: boolean;
   status: string;
   expectedFromStatus?: string;
   expectedFromStatuses?: readonly string[];
@@ -52,6 +54,7 @@ export interface TaskTransitionResult {
   toStatus: string;
   matchedRuleId: string | null;
   workItem: TransitionWorkItemResult;
+  prScope?: PullRequestScope;
 }
 
 function normalizeString(value: unknown, field: string): string | undefined {
@@ -304,6 +307,7 @@ async function assertCompletedHasEvidence(
 }
 
 async function applyTaskTransition(options: {
+  workSetPreflight?: boolean;
   task: Awaited<ReturnType<typeof loadTaskModel>>;
   claimId: string;
   rootDir: string;
@@ -363,6 +367,7 @@ async function applyTaskTransition(options: {
     );
   }
 
+  let prScope: PullRequestScope | undefined;
   const evidence = options.evidence?.map(normalizeEvidenceReference);
   if (toStatus === "completed") {
     await assertCompletedHasEvidence(
@@ -372,6 +377,11 @@ async function applyTaskTransition(options: {
       options.claimId,
       evidence,
     );
+    if (options.workSetPreflight) {
+      if (!options.dryRun) throw new Error('Set preflight must not mutate');
+      const { data } = matter(await fs.readFile(path.resolve(options.rootDir,options.task.filePath),'utf8'));
+      prScope = auditPullRequestScope({root:options.rootDir,links:data.links,taskId:options.task.id,claimId:options.claimId,workItem:options.task.filePath});
+    } else {
     const audit = runRuntimeClaimCoverageAudit({
       rootDir: options.rootDir,
       taskId: options.task.id,
@@ -383,6 +393,7 @@ async function applyTaskTransition(options: {
         `Task '${options.task.id}' cannot transition to completed until changed-file lock coverage passes.`,
         { taskId: options.task.id, audit },
       );
+    }
     }
   }
 
@@ -404,6 +415,7 @@ async function applyTaskTransition(options: {
     fromStatus,
     toStatus,
     matchedRuleId: evaluation.matchedRuleId,
+    ...(prScope ? {prScope} : {}),
     workItem,
   };
 }
@@ -459,6 +471,7 @@ export async function transitionTask(
   }
 
   const result = await applyTaskTransition({
+    workSetPreflight: options.workSetPreflight,
     task,
     claimId: options.claimId,
     rootDir,

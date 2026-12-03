@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from "node:child_process";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
@@ -14,6 +15,7 @@ import { loadTaskModel } from "./model.js";
 import { openRuntimeSqliteStore } from "../runtime/index.js";
 import { canonicalizeClaimScopeRef } from "../runtime/scope-locks.js";
 import { getClaimStatus } from "./claims.js";
+import { auditPullRequestScope, type PullRequestScope } from '../work/pull-request-scope.js';
 import { TaskCommandError } from "./errors.js";
 
 export interface RecordPayload {
@@ -44,6 +46,7 @@ export interface TaskRecordResult {
   taskId: string;
   record: CreateRecordResult;
   evidenceLink: string;
+  scope?: PullRequestScope;
 }
 
 function requireString(
@@ -469,7 +472,10 @@ export async function recordTaskEvidence(options: {
     dryRun: true,
   });
 
-  const runtimeAudit = runRuntimeClaimCoverageAudit({
+  const binding = {root: rootDir, links: workItemPreflight.frontmatter.links, taskId: claim.taskId,
+    claimId: options.claimId, workItem: workItemPreflight.filePath, newRecord: recordPreflight.filePath};
+  const scope = historical ? undefined : auditPullRequestScope(binding);
+  const runtimeAudit = historical && runRuntimeClaimCoverageAudit({
     rootDir,
     taskId: claim.taskId,
     requiredPaths: [
@@ -478,7 +484,7 @@ export async function recordTaskEvidence(options: {
     ],
     excludedPaths: historical?.changedFiles,
   });
-  if (!runtimeAudit.passed) {
+  if (runtimeAudit && !runtimeAudit.passed) {
     throw new TaskCommandError(
       "TASK_RECORD_CHANGED_FILE_LOCK_AUDIT_FAILED",
       `Task '${claim.taskId}' record coverage failed changed-file lock audit.`,
@@ -486,9 +492,15 @@ export async function recordTaskEvidence(options: {
     );
   }
 
+  if (scope) auditPullRequestScope(binding, scope);
   const record = await createRecord({
     rootDir,
     ...recordOptions,
+    ...(scope ? {
+      subjects: recordOptions.subjects?.map(subject => subject === `claim:${options.claimId}`
+        ? `claim-sha256:${createHash('sha256').update(options.claimId).digest('hex')}` : subject),
+      notes: [...(recordOptions.notes ?? []), `Verified PR scope: ${JSON.stringify(scope)}`],
+    } : {}),
     dryRun: options.dryRun,
   });
   await linkWorkItem({
@@ -504,5 +516,6 @@ export async function recordTaskEvidence(options: {
     taskId: claim.taskId,
     record,
     evidenceLink,
+    ...(scope ? {scope} : {}),
   };
 }

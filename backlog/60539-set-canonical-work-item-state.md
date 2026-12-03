@@ -1,19 +1,21 @@
 ---
-type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
-$content_schema: schemas/work-management/content/work-item.json
+id: wi-60539
+title: Set canonical Work Item state with transition receipts
+type: work-item
+subtype: task
 lifecycle: active
 status: running
 status_reason: implementation
-id: wi-60539
-title: Set canonical Work Item state with transition receipts
 priority: critical
-subtype: task
-tags:
-  - afk
 links:
   depends_on:
     - '[[60538-add-template-backed-dv-create]]'
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/134
+tags:
+  - afk
+$content_schema: schemas/work-management/content/work-item.json
 transition_receipts:
   - item: wi:60539
     at: '2026-12-03T07:56:12.205Z'
