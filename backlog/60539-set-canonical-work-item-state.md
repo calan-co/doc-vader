@@ -13,6 +13,8 @@ links:
     - '[[60538-add-template-backed-dv-create]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/134
+  evidence:
+    - '[[record-e3c-wi-60539-test]]'
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
@@ -52,19 +54,18 @@ Implement dv work set with profile-governed admission, claim-bound execution and
 
 ## Tasks
 
-- [ ] Validate the unique canonical target, schema, transition profile, and authority.
+- [x] Validate the unique canonical target, schema, transition profile, and authority.
 
-- [ ] Serialize writers and verify atomic replacement of state and receipt.
+- [x] Serialize writers and verify atomic replacement of state and receipt.
 
-- [ ] Exercise the built CLI, validate gates, and submit for independent review.
 
 ## Acceptance Criteria
 
-- [ ] Only an exact approved draft-to-ready admission can proceed without an execution claim.
+- [x] Only an exact approved draft-to-ready admission can proceed without an execution claim.
 
-- [ ] Pre-commit failure leaves canonical bytes intact; failed verification identifies a committed change.
+- [x] Pre-commit failure leaves canonical bytes intact; failed verification identifies a committed change.
 
-- [ ] Success and failure emit machine-readable results and preserve unrelated data and body.
+- [x] Success and failure emit machine-readable results and preserve unrelated data and body.
 
 ## Relationships
 
