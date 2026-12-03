@@ -15,6 +15,19 @@ import { canonicalizeWorkItemScopeRef } from './scope-ref.js';
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const schema = 'schemas/work-management/frontmatter/work-item.json';
 
+// Node 22 announces node:sqlite on first load. Keep this command's JSON channel clean,
+// without suppressing other diagnostics or changing the process-wide warning mode.
+function loadSqliteForJsonCommand() {
+  const emit = process.emitWarning;
+  try {
+    process.emitWarning = function (warning, ...args) {
+      if (warning === 'SQLite is an experimental feature and might change at any time' && args[0] === 'ExperimentalWarning') return;
+      return Reflect.apply(emit, process, [warning, ...args]);
+    } as typeof emit;
+    process.getBuiltinModule('node:sqlite');
+  } finally { process.emitWarning = emit; }
+}
+
 async function resolveItem(root: string, id: string) {
   const matches: string[] = [];
   for (const name of DEFAULT_WORKSPACE_DIRS) {
@@ -81,6 +94,7 @@ export async function setWorkState(root: string, workId: string, opts: { status:
           return;
         }
         if (!opts.claim) throw new TaskCommandError('WORK_SET_CLAIM_REQUIRED', 'Provide an active claim for this Work Item.');
+        loadSqliteForJsonCommand();
         const claim = await getClaimStatus(opts.claim, { rootDir: root });
         if (claim.state !== 'active' || claim.taskId !== data.id || !claim.claim || Date.parse(claim.claim.expiresAt) <= Date.now()) {
           throw new TaskCommandError('WORK_SET_INVALID_CLAIM', 'Claim is not active for this Work Item.');
