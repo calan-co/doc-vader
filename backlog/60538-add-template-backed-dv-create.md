@@ -8,14 +8,15 @@ subtype: task
 lifecycle: active
 status: completed
 status_reason: completed
-completed_date: '2026-12-02'
 priority: critical
+completed_date: '2026-12-02'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/133
   evidence:
     - https://github.com/calan-co/doc-vader/commit/93d9defe80a59099581a5ee1c14be0d422ed3053
     - https://github.com/calan-co/doc-vader/actions/runs/46987851691/job/143846567799
+    - '[[record-20261203-034222-60538]]'
 tags:
   - cli
   - governance
