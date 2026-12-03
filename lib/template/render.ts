@@ -32,6 +32,9 @@ function isTag(token: string, tagName: string): boolean {
 }
 
 function lookup(context: RenderContext, expression: string): unknown {
+  // Checklist expressions used by the bundled Work Management templates.
+  const checkbox = expression.match(/^(\w+(?:\.\w+)*)( \| length > 0)? \? "x" : " "$/);
+  if (checkbox) return isTruthy(lookup(context, checkbox[1])) ? "x" : " ";
   const parts = expression.trim().split(".");
   for (const scope of context.scopes) {
     let value: unknown = scope;
@@ -65,6 +68,8 @@ function evaluateIfExpression(
   context: RenderContext,
   expression: string,
 ): boolean {
+  const terms = expression.split("&&");
+  if (terms.length > 1) return terms.every(term => evaluateIfExpression(context, term.trim()));
   const typeCheck = expression.match(/^(.+?)\s*\|\s*type\s*==\s*"([^"]+)"$/);
   if (typeCheck) {
     const value = lookup(context, typeCheck[1] ?? "");

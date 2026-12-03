@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import {
   dirname,
   isAbsolute,
@@ -13,6 +13,7 @@ import yaml from "js-yaml";
 import { Ajv as LegacyAjv } from "ajv";
 import type { ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { normalizeId } from "ajv/dist/compile/resolve.js";
 import * as formatsPluginModule from "ajv-formats";
 import type { FormatsPlugin } from "ajv-formats";
 import { fileURLToPath } from "node:url";
@@ -42,7 +43,7 @@ function findPackageRoot(startDir: string): string {
   return resolve(startDir, "..", "..");
 }
 
-const PACKAGE_ROOT = findPackageRoot(SCRIPT_DIR);
+export const PACKAGE_ROOT = findPackageRoot(SCRIPT_DIR);
 const SCHEMAS_ROOT = join(PACKAGE_ROOT, "schemas");
 const SCHEMA_DIR = join(SCHEMAS_ROOT, "frontmatter");
 const WORK_MANAGEMENT_SCHEMA_DIR = join(SCHEMAS_ROOT, "work-management");
@@ -90,61 +91,11 @@ interface ConsumerSeverityConfig {
 }
 
 interface AjvLike {
-  addSchema: (schema: Record<string, unknown>) => AjvLike;
   getSchema: (keyRef: string) => ValidateFunction<unknown> | undefined;
   compile: (schema: Record<string, unknown>) => ValidateFunction<unknown>;
 }
 
 const addFormats = formatsPluginModule.default as unknown as FormatsPlugin;
-
-function addSchemaIfMissing(
-  ajv: AjvLike,
-  schema: Record<string, unknown>,
-): void {
-  const schemaId = typeof schema.$id === "string" ? schema.$id : null;
-  if (schemaId && ajv.getSchema(schemaId)) {
-    return;
-  }
-
-  ajv.addSchema(schema);
-}
-
-function addSchemasWithDeferredReferences(
-  ajv: AjvLike,
-  schemas: readonly Record<string, unknown>[],
-): void {
-  const pending = [...schemas];
-  const failures = new Map<Record<string, unknown>, unknown>();
-
-  while (pending.length > 0) {
-    let addedCount = 0;
-
-    for (let index = 0; index < pending.length; ) {
-      const schema = pending[index];
-      try {
-        addSchemaIfMissing(ajv, schema);
-        pending.splice(index, 1);
-        failures.delete(schema);
-        addedCount += 1;
-      } catch (error) {
-        failures.set(schema, error);
-        index += 1;
-      }
-    }
-
-    if (addedCount === 0) {
-      const schema = pending[0];
-      const schemaId = typeof schema.$id === "string" ? schema.$id : "<unknown>";
-      const failure = failures.get(schema);
-      throw new Error(
-        `Failed to register schema '${schemaId}': ${
-          failure instanceof Error ? failure.message : String(failure)
-        }`,
-        { cause: failure },
-      );
-    }
-  }
-}
 
 function normalizeSeverity(value: unknown): Severity | null {
   return value === "error" || value === "warn" || value === "info"
@@ -401,7 +352,23 @@ function resolveSchemaPath(schemaPath: string): string {
   return fallback.endsWith(".json") ? fallback : `${fallback}.json`;
 }
 
-function collectSchemaFiles(dirPath: string): string[] {
+function lstatSchemaIfPresent(path: string) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return undefined;
+  }
+}
+
+function assertSchemaDirectoryIfPresent(dir: string): void {
+  const entry = lstatSchemaIfPresent(dir);
+  if (entry?.isSymbolicLink()) throw new Error(`Unsafe schema symlink: ${dir}`);
+  if (entry && !entry.isDirectory()) throw new Error(`Schema path is not a directory: ${dir}`);
+}
+
+function collectSchemaFiles(dirPath: string, overrideDir?: string): string[] {
+  if (overrideDir) assertSchemaDirectoryIfPresent(overrideDir);
   const files: string[] = [];
   if (!existsSync(dirPath)) {
     return files;
@@ -409,10 +376,16 @@ function collectSchemaFiles(dirPath: string): string[] {
 
   for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
     const fullPath = join(dirPath, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...collectSchemaFiles(fullPath));
-    } else if (entry.isFile() && entry.name.endsWith(".json")) {
+    if (entry.isSymbolicLink()) {
+      // Bundled latest.json aliases point to sibling versions, not overrides.
+      if (entry.name === "latest.json" && dirname(realpathSync(fullPath)) === dirPath) continue;
+      throw new Error(`Unsafe schema symlink: ${fullPath}`);
+    }
+    if (entry.name.toLowerCase().endsWith(".json")) {
+      if (!entry.isFile()) throw new Error(`Schema is not a regular file: ${fullPath}`);
       files.push(fullPath);
+    } else if (entry.isDirectory()) {
+      files.push(...collectSchemaFiles(fullPath, overrideDir && join(overrideDir, entry.name)));
     }
   }
 
@@ -424,11 +397,18 @@ function collectSchemaFilesWithWorkspaceOverrides(
   packagedDir: string,
 ): string[] {
   const files = new Map<string, string>();
-  for (const filePath of collectSchemaFiles(packagedDir)) {
-    files.set(toPosixPath(relative(packagedDir, filePath)), filePath);
+  for (const filePath of collectSchemaFiles(packagedDir, workspaceDir)) {
+    // Let the filesystem resolve the declared spelling; a directory listing may use different case.
+    const override = join(workspaceDir, relative(packagedDir, filePath));
+    const entry = lstatSchemaIfPresent(override);
+    if (entry?.isSymbolicLink()) throw new Error(`Unsafe schema symlink: ${override}`);
+    if (entry && !entry.isFile()) throw new Error(`Schema is not a regular file: ${override}`);
+    const selected = entry ? override : filePath;
+    files.set(realpathSync.native(selected), selected);
   }
   for (const filePath of collectSchemaFiles(workspaceDir)) {
-    files.set(toPosixPath(relative(workspaceDir, filePath)), filePath);
+    const key = realpathSync.native(filePath);
+    if (!files.has(key)) files.set(key, filePath);
   }
   return [...files.values()];
 }
@@ -493,7 +473,7 @@ function extractUncheckedChecklistItemsFromSection(
   return uncheckedItems;
 }
 
-function collectBacklogMarkdownFiles(
+export function collectBacklogMarkdownFiles(
   dirPath: string,
   relativePrefix = "",
 ): string[] {
@@ -518,10 +498,125 @@ function collectBacklogMarkdownFiles(
   return files.sort();
 }
 
+function discoverSchemaFiles(workspaceRoot: string): string[] {
+  const root = join(workspaceRoot, "schemas");
+  assertSchemaDirectoryIfPresent(root);
+  return [
+    ...collectSchemaFilesWithWorkspaceOverrides(join(root, "frontmatter"), SCHEMA_DIR),
+    ...collectSchemaFilesWithWorkspaceOverrides(join(root, "work-management"), WORK_MANAGEMENT_SCHEMA_DIR),
+  ].sort();
+}
+
+function schemaPathKey(file: string, workspaceRoot: string): string {
+  const root = isWithinPath(file, join(workspaceRoot, "schemas")) ? workspaceRoot : PACKAGE_ROOT;
+  return toPosixPath(relative(root, file));
+}
+
+// Walk schema-valued keywords only: IDs inside examples, defaults or const are data.
+function indexSchemaResources(
+  node: unknown, base: string, resolveId: (base: string, id: string) => string, record: (id: string) => void, root = true,
+) {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return;
+  const schema = node as Record<string, unknown>;
+  if (typeof schema.$id === "string") {
+    base = normalizeId(root ? schema.$id : resolveId(base, schema.$id));
+    record(base);
+  }
+  const visit = (child: unknown) => indexSchemaResources(child, base, resolveId, record, false);
+  for (const [key, value] of Object.entries(schema)) {
+    switch (key) {
+      case "$defs": case "definitions": case "properties": case "patternProperties": case "dependentSchemas": case "dependencies":
+        if (value && typeof value === "object") Object.values(value).forEach(visit);
+        break;
+      case "allOf": case "oneOf": case "anyOf": case "prefixItems": case "items":
+        if (Array.isArray(value)) value.forEach(visit); else visit(value);
+        break;
+      case "not": case "if": case "then": case "else": case "contains": case "additionalProperties": case "propertyNames":
+      case "unevaluatedProperties": case "unevaluatedItems": case "additionalItems": case "contentSchema":
+        visit(value);
+    }
+  }
+}
+
+// Creation has no need for the lint registry or its transition profile. Register the
+// template's exact roots, then let Ajv request their transitive dependencies locally.
+export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
+  const paths = new Map(discoverSchemaFiles(workspaceRoot).map(file => [schemaPathKey(file, workspaceRoot), file]));
+  const byPackageId = new Map<string, string>();
+  const byProjectId = new Map<string, string[]>();
+  function projectDependency(ref: string): string | undefined {
+    const matches = byProjectId.get(ref) ?? [];
+    if (matches.length > 1) throw new Error(`Ambiguous referenced schema ${ref}: ${matches.join(", ")}`);
+    return matches[0];
+  }
+  const ajv = new Ajv2020({ strict: false, allErrors: true, loadSchema: async uri => {
+    const ref = normalizeId(uri);
+    const projectFile = projectDependency(ref);
+    const file = paths.get(ref) ?? byPackageId.get(ref) ?? projectFile;
+    if (!file) throw new Error(`Missing referenced schema: ${ref}`);
+    const schema = readResource(file, schemaPathKey(file, workspaceRoot));
+    if (!paths.has(ref) && (typeof schema.$id !== "string" || normalizeId(schema.$id) !== ref)) {
+      // Ajv needs the containing document to resolve an embedded resource's own relative references.
+      if (file !== projectFile) throw new Error(`Expected referenced schema ${ref} at ${file}`);
+      ajv.addSchema(schema, schemaPathKey(file, workspaceRoot));
+      if (!ajv.refs[ref]) throw new Error(`Expected referenced schema ${ref} at ${file}`);
+    }
+    return schema;
+  } });
+  const resolver = ajv.opts.uriResolver;
+  function readResource(file: string, retrievalPath: string): Record<string, unknown> {
+    const schema = parseJsonFile<Record<string, unknown>>(file);
+    // Ajv uses a root $id verbatim. Give both Ajv and the index the root ID resolved
+    // against its file, so nested IDs and references inherit the same base.
+    if (typeof schema?.$id === "string") schema.$id = normalizeId(resolver.resolve(retrievalPath, schema.$id));
+    return schema;
+  }
+  for (const [key, selected] of paths) {
+    if (isWithinPath(selected, join(workspaceRoot, "schemas"))) {
+      try {
+        indexSchemaResources(readResource(selected, key), key, resolver.resolve, id => {
+          byProjectId.set(id, [...(byProjectId.get(id) ?? []), selected]);
+        });
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error; // Malformed JSON cannot declare an ID.
+      }
+    }
+    const packaged = join(PACKAGE_ROOT, key);
+    if (!existsSync(packaged)) continue;
+    const id = readResource(packaged, key).$id;
+    if (typeof id === "string") byPackageId.set(id, selected);
+  }
+  // Only a compiled $ref looks up a resource by ID. Registering an $id or selecting
+  // a template root by path is not such a lookup, even when the strings coincide.
+  const refKeyword = ajv.getKeyword("$ref");
+  if (typeof refKeyword !== "object" || !("code" in refKeyword)) throw new Error("Missing Ajv $ref keyword");
+  ajv.removeKeyword("$ref").addKeyword({ ...refKeyword, code(context) {
+    const ref: string = context.schema;
+    if (ref && !ref.startsWith("#")) projectDependency(resolver.resolve(context.it.baseId, ref).split("#", 1)[0]);
+    refKeyword.code(context);
+  } });
+  addFormats(ajv);
+  const selected = new Map(refs.map(ref => {
+    const file = paths.get(ref);
+    if (!file) throw new Error(`Missing declared schema: ${ref}`);
+    const schema = readResource(file, ref);
+    ajv.addSchema(schema, ref);
+    return [ref, schema] as const;
+  }));
+  return {
+    compileSelected(ref: string) {
+      const schema = selected.get(ref);
+      if (!schema) throw new Error(`Missing declared schema: ${ref}`);
+      return ajv.compileAsync(schema);
+    },
+    errorsText: ajv.errorsText.bind(ajv),
+  };
+}
+
 /**
  * Load and compile JSON schemas with Ajv
  */
-function loadSchemas() {
+export function loadSchemas(workspaceRoot = process.cwd()) {
   const ajv = new LegacyAjv({
     schemas: [],
     strict: false,
@@ -544,23 +639,12 @@ function loadSchemas() {
   const schemaMapPath = join(SCHEMA_DIR, "schema-map.json");
   const schemaMap = parseJsonFile<SchemaMap>(schemaMapPath);
   const supportedTypes = Object.keys(schemaMap.byType).sort();
-  const workspaceSchemaRoot = join(process.cwd(), "schemas");
-  const workspaceFrontmatterSchemaDir = join(workspaceSchemaRoot, "frontmatter");
+  const workspaceSchemaRoot = join(workspaceRoot, "schemas");
   const workspaceWorkManagementSchemaDir = join(
     workspaceSchemaRoot,
     "work-management",
   );
-  const schemaFiles = [
-    ...collectSchemaFilesWithWorkspaceOverrides(
-      workspaceFrontmatterSchemaDir,
-      SCHEMA_DIR,
-    ),
-    ...collectSchemaFilesWithWorkspaceOverrides(
-      workspaceWorkManagementSchemaDir,
-      WORK_MANAGEMENT_SCHEMA_DIR,
-    ),
-  ].sort();
-  const schemasToRegister: Record<string, unknown>[] = [];
+  const schemaFiles = discoverSchemaFiles(workspaceRoot);
   const workManagementSchemas: Record<string, unknown>[] = [];
 
   for (const schemaFile of schemaFiles) {
@@ -574,7 +658,10 @@ function loadSchemas() {
     }
 
     const schema = parseJsonFile<Record<string, unknown>>(schemaFile);
-    schemasToRegister.push(schema);
+    const ref = schemaPathKey(schemaFile, workspaceRoot);
+    // Register the selected file by path. Ajv resolves $refs at compile time and rejects ambiguous IDs.
+    ajv.addSchema(schema, ref);
+    workManagementAjv.addSchema(schema, ref);
     if (
       schemaFile.startsWith(WORK_MANAGEMENT_SCHEMA_DIR) ||
       schemaFile.startsWith(workspaceWorkManagementSchemaDir)
@@ -582,9 +669,6 @@ function loadSchemas() {
       workManagementSchemas.push(schema);
     }
   }
-
-  addSchemasWithDeferredReferences(ajv, schemasToRegister);
-  addSchemasWithDeferredReferences(workManagementAjv, schemasToRegister);
 
   const workspaceTransitionProfilePath = join(
     workspaceWorkManagementSchemaDir,

@@ -2,7 +2,7 @@ import matter from "gray-matter";
 import { promises as fs } from "node:fs";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
   type RuntimeClaimRecord,
   type RuntimeScopeLockRecord,
@@ -127,7 +127,7 @@ interface GraphIndex {
   incomingByNodeId: Map<string, WorkGraphEdge[]>;
 }
 
-const DEFAULT_WORKSPACE_DIRS = ["backlog", "docs"];
+export const DEFAULT_WORKSPACE_DIRS = ["backlog", "docs"];
 const WORK_ITEM_PARENT_EDGE_TYPES = new Map<string, WorkGraphEdgeType>([
   ["part_of", "belongs_to"],
   ["belongs_to", "belongs_to"],
@@ -289,7 +289,7 @@ async function pathExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
+export async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
   if (!(await pathExists(dirPath))) {
     return [];
   }
@@ -305,11 +305,23 @@ async function collectMarkdownFiles(dirPath: string): Promise<string[]> {
       files.push(...(await collectMarkdownFiles(fullPath)));
       continue;
     }
-    if (entry.isFile() && entry.name.endsWith(".md")) {
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
       files.push(fullPath);
     }
   }
   return files.sort((a, b) => toPosixPath(a).localeCompare(toPosixPath(b)));
+}
+
+export function parseDocumentFrontmatter(raw: string, yamlOnly = false) {
+  const content = raw.replace(/^\uFEFF/, "");
+  if (matter.test(content) && !content.startsWith("----")) {
+    // Never dispatch untrusted Markdown to an executable frontmatter engine.
+    const language = matter.language(content).name.toLowerCase();
+    if (!["", "yaml", "yml"].includes(language) && (yamlOnly || language !== "json")) {
+      throw new Error(`Unsupported frontmatter language: ${language}`);
+    }
+  }
+  return matter(raw, {});
 }
 
 async function readMarkdownDocuments(
@@ -327,7 +339,7 @@ async function readMarkdownDocuments(
       }
       const raw = await fs.readFile(filePath, "utf8");
       try {
-        const parsed = matter(raw);
+        const parsed = parseDocumentFrontmatter(raw);
         documents.push({
           filePath,
           relativePath,
@@ -338,7 +350,7 @@ async function readMarkdownDocuments(
         const detail = error instanceof Error ? error.message : String(error);
         const location = detail.match(/at line \d+, column \d+/u)?.[0];
         console.warn(
-          `[dv work] Skipped malformed frontmatter in ${relativePath}${location ? ` (${location})` : ""}. Fix the file's YAML frontmatter and rerun.`,
+          `[dv work] Skipped malformed frontmatter in ${relativePath}${location ? ` (${location})` : ""}. Fix the file's frontmatter and rerun.`,
         );
       }
     }
@@ -346,16 +358,7 @@ async function readMarkdownDocuments(
   return documents;
 }
 
-function isWorkItemDocument(document: MarkdownDocument): boolean {
-  return asString(document.frontmatter.type) === "work-item";
-}
-
-function isRecordDocument(document: MarkdownDocument): boolean {
-  return asString(document.frontmatter.type) === "record";
-}
-
-function isProjectlikeDocument(document: MarkdownDocument): boolean {
-  const type = asString(document.frontmatter.type);
+function isProjectlikeType(type: string | undefined): boolean {
   return (
     type === "project" ||
     type === "release" ||
@@ -409,7 +412,7 @@ function createRecordNode(document: MarkdownDocument): WorkGraphNode | undefined
   if (!id || !title) {
     return undefined;
   }
-  const stableId = id.startsWith("record:") ? id : `record:${id}`;
+  const stableId = resolveDocumentNodeId("record", id);
   return {
     id: stableId,
     type: "record",
@@ -509,22 +512,17 @@ function normalizeClaimScopeRef(record: RuntimeClaimRecord): string {
   return canonicalScopeNodeId(`${record.target_type}:${record.target_id}`);
 }
 
-function resolveDocumentKind(document: MarkdownDocument): WorkGraphNodeType | undefined {
-  if (isWorkItemDocument(document)) {
-    return "work-item";
-  }
-  if (isRecordDocument(document)) {
-    return "record";
-  }
-  if (isProjectlikeDocument(document)) {
+function resolveDocumentKind(frontmatter: JsonObject): WorkGraphNodeType | undefined {
+  const type = asString(frontmatter.type);
+  if (type === "work-item" || type === "record") return type;
+  if (isProjectlikeType(type)) {
     return "scope";
   }
   return undefined;
 }
 
 function resolveDocumentNodeId(
-  document: MarkdownDocument,
-  kind: WorkGraphNodeType | undefined,
+  kind: WorkGraphNodeType,
   id: string,
 ): string {
   switch (kind) {
@@ -566,34 +564,20 @@ function createNodeFromDocument(
   }
 }
 
-function resolveDocumentNode(
-  document: MarkdownDocument,
-): ResolvedDocument | undefined {
-  const id = asString(document.frontmatter.id);
-  if (!id) {
-    return undefined;
-  }
-
-  const kind = resolveDocumentKind(document);
-  if (!kind) {
-    return undefined;
-  }
-
-  return {
-    document,
-    nodeId: resolveDocumentNodeId(document, kind, id),
-    nodeType: kind,
-  };
-}
-
-function safelyResolveDocumentNode(
-  document: MarkdownDocument,
-): ResolvedDocument | undefined {
+export function projectedDocumentIdentity(frontmatter: JsonObject): Omit<ResolvedDocument, "document"> | undefined {
+  const id = asString(frontmatter.id);
+  const kind = resolveDocumentKind(frontmatter);
+  if (!id || !kind) return undefined;
   try {
-    return resolveDocumentNode(document);
+    return { nodeId: resolveDocumentNodeId(kind, id), nodeType: kind };
   } catch {
     return undefined;
   }
+}
+
+function safelyResolveDocumentNode(document: MarkdownDocument): ResolvedDocument | undefined {
+  const identity = projectedDocumentIdentity(document.frontmatter);
+  return identity && { document, ...identity };
 }
 
 function createProjectionDiagnostic(options: {
@@ -627,7 +611,7 @@ function classifyDocument(document: MarkdownDocument): ClassifiedDocument {
   }
 
   const resolved = safelyResolveDocumentNode(document);
-  if (resolved === undefined && resolveDocumentKind(document)) {
+  if (!resolved && resolveDocumentKind(document.frontmatter)) {
     return {
       document,
       documentId,
@@ -1008,6 +992,7 @@ function readRuntimeProjectionState(rootDir: string): RuntimeProjectionState {
 
   let database: DatabaseSync | undefined;
   try {
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
     database = new DatabaseSync(databasePath, { readOnly: true });
     const claims = hasDatabaseObject(database, "runtime_claims")
       ? (database.prepare(

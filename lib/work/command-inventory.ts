@@ -63,6 +63,7 @@ function workCommandTree(): readonly WorkCommandInventoryDefinition[] {
     { name: "reconcile-direct-push" },
     ...actions,
     { name: "record" },
+    { name: "create" },
   ];
 }
 
