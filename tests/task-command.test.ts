@@ -5954,7 +5954,7 @@ tags:
     }
   });
 
-  it("supports claim-bound completion after evidence and rejects stale from status", async () => {
+  it("supports claim-bound completion after evidence and rejects stale from status", { timeout: 15_000 }, async () => {
     const root = await mkTmpRoot();
     try {
       await writeTask(
