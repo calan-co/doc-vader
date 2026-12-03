@@ -1,17 +1,32 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60539'
-title: 'Set canonical Work Item state with transition receipts'
-priority: 'critical'
-subtype: 'task'
+type: work-item
+$schema: schemas/work-management/frontmatter/work-item.json
+$content_schema: schemas/work-management/content/work-item.json
+lifecycle: active
+status: ready
+status_reason: prioritized
+id: wi-60539
+title: Set canonical Work Item state with transition receipts
+priority: critical
+subtype: task
+tags: [afk]
 links:
   depends_on:
     - '[[60538-add-template-backed-dv-create]]'
+transition_receipts:
+  - item: wi:60539
+    at: '2026-12-03T07:56:12.205Z'
+    before_sha256: 34deb61ef15cd194884185bf705a0790f3fc513cd8caac1ea65be7da708c7ce0
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
