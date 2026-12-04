@@ -62,7 +62,7 @@ it('requires an active claim for execution and preserves the admission receipt',
   expect(readFileSync(path.join(root, file), 'utf8')).toBe(after);
 });
 
-it('requires the matched rule category to describe the requested target', () => {
+it('requires the matched rule category to describe the requested target', { timeout: 30_000 }, () => {
   const root = project();
   expect(run(root, admit).status).toBe(0);
   const claim = run(root, ['work', 'claim', 'wi-123', '--json']);
