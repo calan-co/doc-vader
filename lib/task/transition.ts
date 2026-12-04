@@ -1,16 +1,22 @@
-import matter from "gray-matter";
+import { remark } from 'remark';
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   transitionWorkItem,
-  runRuntimeClaimCoverageAudit,
+  prepareWorkItemTransition,
+  commitWorkItemTransition,
   loadConsumerConfig,
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
-import { evaluateTransition } from "../work-management/frontmatter-lint.js";
+import { compilePinnedTransitionProfile, evaluateTransition } from "../work-management/frontmatter-lint.js";
+import { evaluateTransition as evaluatePinnedTransition } from '../work-management/state-transition-evaluator.js';
+import { resolveStateVector } from "../work-management/transition-profile.js";
+import { auditPullRequestScope, matchingPinnedBlob, pinnedBlob, verifiedPolicyBlobs, type PullRequestScope } from '../work/pull-request-scope.js';
 import { getClaimStatus } from "./claims.js";
 import { TaskCommandError } from "./errors.js";
-import { loadTaskModel } from "./model.js";
+import { resolveCanonicalItem } from '../work/canonical-item.js';
+import { parseDocumentFrontmatter } from '../work/projection.js';
+import { loadTaskModel, type TaskModel } from "./model.js";
 
 export interface TaskTransitionPayload {
   fromStatus?: string;
@@ -29,6 +35,7 @@ export interface TaskTransitionPayload {
 
 export interface TaskTransitionOptions {
   claimId: string;
+  completionVerb?: string;
   taskId?: string;
   status: string;
   expectedFromStatus?: string;
@@ -52,6 +59,7 @@ export interface TaskTransitionResult {
   toStatus: string;
   matchedRuleId: string | null;
   workItem: TransitionWorkItemResult;
+  prScope?: PullRequestScope;
 }
 
 function normalizeString(value: unknown, field: string): string | undefined {
@@ -229,25 +237,49 @@ function hasEvidenceAssociation(
   taskId: string,
   claimId: string,
 ): boolean {
-  const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(
-    `^\\s*-\\s+(?:${escaped(taskId)}|claim:${escaped(claimId)})\\s*$`,
-    "m",
-  ).test(body);
+  let subjects = false;
+  for (const node of remark().parse(body).children) {
+    if (node.type === 'heading') {
+      subjects = node.depth === 2 && node.children.length === 1 &&
+        node.children[0].type === 'text' && node.children[0].value === 'Subject References';
+    } else if (subjects && node.type === 'list' && !node.ordered) {
+      for (const item of node.children) {
+        const [paragraph] = item.children;
+        if (item.children.length !== 1 || paragraph.type !== 'paragraph' || paragraph.children.length !== 1) continue;
+        const [subject] = paragraph.children;
+        if (subject.type === 'text' && [taskId, `claim:${claimId}`].includes(subject.value)) return true;
+      }
+    }
+  }
+  return false;
 }
 
-async function assertCompletedHasEvidence(
+async function completionCandidate(root: string, requested: string) {
+  const filePath = await resolveCanonicalItem(root, requested);
+  const bytes = await fs.readFile(filePath);
+  const { data, content } = parseDocumentFrontmatter(bytes.toString());
+  if (data.type !== 'work-item' || typeof data.id !== 'string' || typeof data.status !== 'string') {
+    throw new TaskCommandError('WORK_SET_TARGET', 'Expected a typed Work Item with an id and status.');
+  }
+  return {
+    filePath, bytes, id: data.id, status: data.status,
+    statusReason: typeof data.status_reason === 'string' ? data.status_reason : undefined,
+    document: { filePath, frontmatter: data, body: content },
+  };
+}
+type CompletionCandidate = Awaited<ReturnType<typeof completionCandidate>>;
+
+async function checkCompletedTransition(
   rootDir: string,
   consumerConfig: string,
-  task: Awaited<ReturnType<typeof loadTaskModel>>,
+  task: CompletionCandidate,
   claimId: string,
   proposedEvidence: readonly string[] = [],
-): Promise<void> {
-  const raw = await fs.readFile(path.resolve(rootDir, task.filePath), "utf8");
-  const parsed = matter(raw);
+): Promise<PullRequestScope> {
+  const links = task.document.frontmatter.links;
   const existingEvidence: string[] = (
-    Array.isArray(parsed.data?.links?.evidence)
-      ? (parsed.data.links.evidence as unknown[])
+    Array.isArray(links?.evidence)
+      ? (links.evidence as unknown[])
       : []
   ).filter(
     (entry): entry is string =>
@@ -262,36 +294,44 @@ async function assertCompletedHasEvidence(
     );
   }
 
-  const config = await loadConsumerConfig(rootDir, consumerConfig);
-  const recordsDir = path.resolve(rootDir, config.roots.records);
+  const scope = auditPullRequestScope({ root: rootDir, taskId: task.id, claimId, workItem: task.filePath, candidateBytes: task.bytes });
+  const canonicalConfig = '.doc-vader/backlog-consumer.json';
+  let recordsDir: string;
+  try {
+    if (path.resolve(rootDir, consumerConfig) !== path.resolve(rootDir, canonicalConfig)) throw new Error('Unexpected consumer config path');
+    const config = matchingPinnedBlob(rootDir, scope.head, canonicalConfig);
+    const defaults = await loadConsumerConfig(rootDir);
+    const records = (config && JSON.parse(config.toString()).roots?.records) ?? defaults.roots.records;
+    if (typeof records !== 'string' || !records.trim() || path.isAbsolute(records)) throw new Error('Expected a repository-relative records root');
+    recordsDir = path.resolve(rootDir, records);
+  } catch {
+    throw new TaskCommandError('TASK_TRANSITION_INVALID_EVIDENCE', 'Completion requires a records root from the canonical pinned consumer config or its defaults.');
+  }
   for (const reference of evidence) {
     const basename = evidenceRecordBasename(reference);
-    if (!basename) {
+    if (!basename || !/^record-[a-zA-Z0-9]+(?:[_-][a-zA-Z0-9]+)*$/.test(basename)) {
       throw new TaskCommandError(
         "TASK_TRANSITION_INVALID_EVIDENCE",
         `Evidence reference '${reference}' is not a record reference.`,
         { evidence: reference },
       );
     }
-    let record: ReturnType<typeof matter>;
+    let record: ReturnType<typeof parseDocumentFrontmatter>;
     try {
-      record = matter(await fs.readFile(path.join(recordsDir, `${basename}.md`), "utf8"));
-    } catch (error) {
-      if (
-        typeof error !== "object" ||
-        error === null ||
-        (error as NodeJS.ErrnoException).code !== "ENOENT"
-      ) {
-        throw error;
-      }
+      const relative = path.relative(rootDir, path.join(recordsDir, `${basename}.md`)).split(path.sep).join('/');
+      if (relative.startsWith('../') || path.isAbsolute(relative)) throw new Error('Records root outside worktree');
+      const blob = pinnedBlob(rootDir, scope.head, relative);
+      if (!blob) throw new Error('No pinned record');
+      record = parseDocumentFrontmatter(blob.toString());
+    } catch {
       throw new TaskCommandError(
         "TASK_TRANSITION_INVALID_EVIDENCE",
-        `Evidence record '${reference}' does not exist.`,
+        `Evidence record '${reference}' is not a regular record blob in the pinned PR head.`,
         { evidence: reference },
       );
     }
     if (
-      record.data?.type !== "record" ||
+      record.data?.type !== "record" || record.data.id !== `record:${basename.slice('record-'.length)}` ||
       !hasEvidenceAssociation(record.content, task.id, claimId)
     ) {
       throw new TaskCommandError(
@@ -301,11 +341,13 @@ async function assertCompletedHasEvidence(
       );
     }
   }
+  return scope;
 }
 
 async function applyTaskTransition(options: {
-  task: Awaited<ReturnType<typeof loadTaskModel>>;
+  task: TaskModel | CompletionCandidate;
   claimId: string;
+  completionVerb?: string;
   rootDir: string;
   consumerConfig: string;
   status: string;
@@ -334,59 +376,21 @@ async function applyTaskTransition(options: {
       { expectedFromStatuses, currentStatus: fromStatus },
     );
   }
-  const toStatusReason =
-    options.statusReason?.trim() ?? defaultStatusReason(toStatus);
-  const previous = {
-    status: fromStatus,
-    status_reason:
-      options.task.statusReason ?? defaultStatusReason(fromStatus) ?? null,
-  };
-  const current = {
-    status: toStatus,
-    status_reason: toStatusReason ?? null,
-  };
-  let evaluation: ReturnType<typeof evaluateTransition>;
-  try {
-    evaluation = evaluateTransition(previous, current);
-  } catch (error) {
-    throw new TaskCommandError(
-      "TASK_TRANSITION_INVALID_TARGET",
-      error instanceof Error ? error.message : String(error),
-      { fromStatus, toStatus, toStatusReason },
-    );
-  }
-  if (!evaluation.allowed) {
-    throw new TaskCommandError(
-      "TASK_TRANSITION_DISALLOWED",
-      `Transition from '${fromStatus}' to '${toStatus}' is not allowed by the work-management profile.`,
-      { fromStatus, toStatus, toStatusReason },
-    );
-  }
-
   const evidence = options.evidence?.map(normalizeEvidenceReference);
-  if (toStatus === "completed") {
-    await assertCompletedHasEvidence(
-      options.rootDir,
-      options.consumerConfig,
-      options.task,
-      options.claimId,
-      evidence,
-    );
-    const audit = runRuntimeClaimCoverageAudit({
-      rootDir: options.rootDir,
-      taskId: options.task.id,
-      requiredPaths: [options.task.filePath],
-    });
-    if (!audit.passed) {
-      throw new TaskCommandError(
-        "TASK_TRANSITION_CHANGED_FILE_LOCK_AUDIT_FAILED",
-        `Task '${options.task.id}' cannot transition to completed until changed-file lock coverage passes.`,
-        { taskId: options.task.id, audit },
-      );
-    }
+  const prScope = 'document' in options.task
+    ? await checkCompletedTransition(options.rootDir, options.consumerConfig, options.task, options.claimId, evidence)
+    : undefined;
+  let profile;
+  if (prScope) {
+    const documents = verifiedPolicyBlobs(options.rootDir, prScope.head);
+    try { profile = compilePinnedTransitionProfile(options.rootDir, documents); }
+    catch (error) { throw new TaskCommandError('TASK_TRANSITION_INVALID_TARGET', (error as Error).message); }
   }
-
-  const workItem = await transitionWorkItem({
+  const action = profile?.actions.find(entry => entry.verb === options.completionVerb && entry.status === 'completed');
+  if (options.completionVerb && !action) throw new TaskCommandError('TASK_TRANSITION_DISALLOWED', 'No such completion action in the pinned policy.');
+  if (action && !action.from.includes(fromStatus)) throw new TaskCommandError('TASK_TRANSITION_FROM_STATUS_MISMATCH', 'Source status does not match the pinned completion action.');
+  const toStatusReason = options.statusReason?.trim() ?? action?.reason ?? defaultStatusReason(toStatus);
+  const transition = {
     rootDir: options.rootDir,
     consumerConfig: options.consumerConfig,
     id: options.task.id,
@@ -397,13 +401,55 @@ async function applyTaskTransition(options: {
     completedDate: options.completedDate,
     evidence,
     dryRun: options.dryRun,
-  });
+  };
+  const proposed = 'document' in options.task ? prepareWorkItemTransition(transition, options.task.document) : undefined;
+  const previous = {
+    status: fromStatus,
+    status_reason:
+      options.task.statusReason ?? defaultStatusReason(fromStatus) ?? null,
+  };
+  const current = {
+    status: toStatus,
+    status_reason: toStatusReason ?? null,
+  };
+  let evaluation: ReturnType<typeof evaluateTransition>;
+  let terminalEdge = false;
+  try {
+    if (profile && proposed && 'document' in options.task) {
+      evaluation = evaluatePinnedTransition(resolveStateVector(profile, options.task.document.frontmatter), resolveStateVector(profile, proposed.frontmatter), profile.transitions);
+      terminalEdge = profile.transitions.rules.find(rule => rule.id === evaluation.matchedRuleId)?.edgeCategory === 'terminal';
+    } else {
+      evaluation = evaluateTransition(previous, current);
+    }
+  } catch (error) {
+    throw new TaskCommandError(
+      "TASK_TRANSITION_INVALID_TARGET",
+      error instanceof Error ? error.message : String(error),
+      { fromStatus, toStatus, toStatusReason },
+    );
+  }
+  if (!evaluation.allowed || (toStatus === 'completed' && !terminalEdge)) {
+    throw new TaskCommandError(
+      "TASK_TRANSITION_DISALLOWED",
+      `Transition from '${fromStatus}' to '${toStatus}' is not allowed by the work-management profile.`,
+      { fromStatus, toStatus, toStatusReason },
+    );
+  }
+
+  const verifyBeforeWrite = prScope ? (workItem: string) => {
+    auditPullRequestScope({ root: options.rootDir, taskId: options.task.id, claimId: options.claimId, workItem }, prScope);
+  } : undefined;
+
+  const workItem = proposed
+    ? await commitWorkItemTransition({ ...transition, verifyBeforeWrite }, proposed)
+    : await transitionWorkItem(transition);
 
   return {
     taskId: options.task.id,
     fromStatus,
     toStatus,
     matchedRuleId: evaluation.matchedRuleId,
+    ...(prScope ? {prScope} : {}),
     workItem,
   };
 }
@@ -446,10 +492,10 @@ export async function transitionTask(
     );
   }
 
-  const task = await loadTaskModel(options.taskId ?? claim.taskId, {
-    rootDir,
-    backlogDir: options.backlogDir,
-  });
+  const requested = options.taskId ?? claim.taskId;
+  const task = normalizeStatus(options.status) === 'completed'
+    ? await completionCandidate(rootDir, requested)
+    : await loadTaskModel(requested, { rootDir, backlogDir: options.backlogDir });
   if (task.id !== claim.taskId) {
     throw new TaskCommandError(
       "TASK_TRANSITION_CLAIM_MISMATCH",
@@ -461,6 +507,7 @@ export async function transitionTask(
   const result = await applyTaskTransition({
     task,
     claimId: options.claimId,
+    completionVerb: options.completionVerb,
     rootDir,
     consumerConfig,
     status: options.status,

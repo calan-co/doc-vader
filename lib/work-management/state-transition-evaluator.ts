@@ -9,6 +9,7 @@ export interface TransitionRule {
   from: TransitionSelector;
   to: TransitionSelector;
   decision: 'allow';
+  edgeCategory?: 'admission' | 'execution' | 'terminal';
   note?: string;
 }
 

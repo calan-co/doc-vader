@@ -20,6 +20,9 @@
 
 ## Safety Boundaries
 
+- Always use the owning claim and lock every output path for claim-backed writes (for `dv work record`, both the new Record and the linked Work Item).
+- Never directly edit or format a locked path, or run a checkout or rebase that can change it. Claims and path locks serialize cooperating Doc-Vader writers; they do not block other filesystem writers. If ownership is unclear, stop and ask the claim holder before writing.
+
 **NEVER modify, disable, or bypass any explicitly applied constraint without explicit written approval in the current conversation turn.** This includes:
 
 - GitHub branch protection rules or rulesets (e.g., `required_approving_review_count`, `require_last_push_approval`, bypass actors)

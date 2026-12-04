@@ -1,7 +1,8 @@
 import matter from "gray-matter";
 import yaml from "js-yaml";
 import { execFileSync } from "node:child_process";
-import { existsSync, promises as fs } from "node:fs";
+import { constants, existsSync, promises as fs } from "node:fs";
+import { randomUUID } from 'node:crypto';
 import * as path from "node:path";
 import type { SubjectResolverName } from "../backlog/scan-types.js";
 import {
@@ -17,6 +18,7 @@ import {
   type RuntimeChangedFileAuditResult,
 } from "../runtime/index.js";
 import { TaskCommandError } from "../task/errors.js";
+import { resolveCanonicalItem } from '../work/canonical-item.js';
 
 export type LinkKind = "pr" | "evidence" | "reference";
 export type ForgeProvider = "github" | "gitlab" | "bitbucket" | "subversion";
@@ -76,6 +78,7 @@ export interface ConsumerConfig {
 }
 
 export interface TransitionWorkItemOptions {
+  verifyBeforeWrite?: (file: string) => void;
   rootDir?: string;
   consumerConfig?: string;
   id: string;
@@ -89,6 +92,8 @@ export interface TransitionWorkItemOptions {
 }
 
 export interface LinkWorkItemOptions {
+  canonicalTarget?: boolean;
+  pinnedTarget?: { filePath: string; bytes: Buffer };
   rootDir?: string;
   consumerConfig?: string;
   id: string;
@@ -108,6 +113,8 @@ export interface RecordCommitOptions {
 
 export interface CreateRecordOptions {
   rootDir?: string;
+  /** Claim-backed ordinary evidence must be created at this audited, vacant path. */
+  exclusiveFilePath?: string;
   consumerConfig?: string;
   id?: string;
   summary: string;
@@ -583,6 +590,10 @@ function stringifyMarkdown(frontmatter: Frontmatter, body: string): string {
 
 async function readMarkdown(filePath: string): Promise<MarkdownDocument> {
   const raw = await fs.readFile(filePath, "utf8");
+  return parseMarkdown(filePath, raw);
+}
+
+function parseMarkdown(filePath: string, raw: string): MarkdownDocument {
   const parsed = matter(raw);
   return {
     filePath,
@@ -969,8 +980,17 @@ async function createRecordInternal(
   }
 
   const body = buildRecordBody({ ...options, id: recordId, supportingRefs });
+  if (options.exclusiveFilePath !== undefined && filePath !== options.exclusiveFilePath) {
+    throw new Error('Record destination differs from the audited output');
+  }
   if (!options.dryRun) {
-    await writeMarkdown(filePath, frontmatter, body);
+    if (options.exclusiveFilePath !== undefined) {
+      await fs.mkdir(recordsRoot, { recursive: true });
+      if (await fs.realpath(recordsRoot) !== recordsRoot) throw new Error('Unexpected Record parent');
+      await fs.writeFile(filePath, stringifyMarkdown(frontmatter, body), {flag:'wx'});
+    } else {
+      await writeMarkdown(filePath, frontmatter, body);
+    }
   }
 
   return {
@@ -988,7 +1008,21 @@ export async function transitionWorkItem(
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const config = await loadConsumerConfig(rootDir, options.consumerConfig);
   const filePath = await resolveWorkItemFile(rootDir, config, options.id);
-  const document = await readMarkdown(filePath);
+  return transitionWorkItemDocument(options, await readMarkdown(filePath));
+}
+
+export async function transitionWorkItemDocument(
+  options: TransitionWorkItemOptions,
+  document: MarkdownDocument,
+): Promise<TransitionWorkItemResult> {
+  return commitWorkItemTransition(options, prepareWorkItemTransition(options, document));
+}
+
+export function prepareWorkItemTransition(
+  options: TransitionWorkItemOptions,
+  original: MarkdownDocument,
+): MarkdownDocument {
+  const document = { ...original, frontmatter: structuredClone(original.frontmatter) };
   const status = normalizeStatus(options.status);
   assertNoUncheckedCompletionCriteria(document, status);
   const lifecycle = ["completed", "aborted"].includes(status)
@@ -1030,7 +1064,16 @@ export async function transitionWorkItem(
       .slice(0, 10);
   }
 
+  return document;
+}
+
+export async function commitWorkItemTransition(
+  options: TransitionWorkItemOptions,
+  document: MarkdownDocument,
+): Promise<TransitionWorkItemResult> {
+  const { filePath } = document;
   if (!options.dryRun) {
+    options.verifyBeforeWrite?.(filePath);
     await writeMarkdown(filePath, document.frontmatter, document.body);
   }
 
@@ -1047,8 +1090,11 @@ export async function linkWorkItem(
 ): Promise<LinkWorkItemResult> {
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const config = await loadConsumerConfig(rootDir, options.consumerConfig);
-  const filePath = await resolveWorkItemFile(rootDir, config, options.id);
-  const document = await readMarkdown(filePath);
+  const pinned = options.pinnedTarget;
+  const filePath = pinned?.filePath ?? (options.canonicalTarget
+    ? await resolveCanonicalItem(rootDir, options.id)
+    : await resolveWorkItemFile(rootDir, config, options.id));
+  const document = pinned ? parseMarkdown(filePath, pinned.bytes.toString()) : await readMarkdown(filePath);
   const links = ensureWorkItemLinks(document.frontmatter);
   const bucketKey = options.kind === "pr" ? "pull_requests" : options.kind;
   const normalizedValue = normalizeLink(options.kind, options.value);
@@ -1057,7 +1103,28 @@ export async function linkWorkItem(
     normalizedValue,
   ]);
 
-  if (!options.dryRun) {
+  if (pinned && !options.dryRun) {
+    // Stage bytes derived only from the original blob. Rename never follows a
+    // replacement symlink and never patches an inode moved to another WI path.
+    const original = await fs.lstat(filePath);
+    if (!original.isFile() || await fs.realpath(filePath) !== filePath) throw new Error('Unsafe Work Item output');
+    await fs.access(filePath, constants.W_OK);
+    const temp = path.join(path.dirname(filePath), `.record-link-${randomUUID()}.tmp`);
+    const handle = await fs.open(temp, 'wx', original.mode & 0o777);
+    try {
+      try { await handle.writeFile(stringifyMarkdown(document.frontmatter, document.body)); }
+      finally { await handle.close(); }
+      // Resolution checks uniqueness; it must never choose the write destination.
+      if (await resolveCanonicalItem(rootDir, options.id) !== filePath || await fs.realpath(filePath) !== filePath ||
+          !(await fs.lstat(filePath)).isFile() || !(await fs.readFile(filePath)).equals(pinned.bytes)) {
+        throw new Error('Audited Work Item changed before linking');
+      }
+      await fs.rename(temp, filePath);
+    } catch (error) {
+      await fs.unlink(temp);
+      throw error;
+    }
+  } else if (!options.dryRun) {
     await writeMarkdown(filePath, document.frontmatter, document.body);
   }
 

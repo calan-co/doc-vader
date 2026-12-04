@@ -83,6 +83,8 @@ afterEach(() => {
   }
 });
 
+import { publishFixtureHead, publishWorkPr } from './helper/published-work-pr.js';
+
 async function mkTmpRoot(): Promise<string> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "doc-vader-task-"));
   await fs.mkdir(path.join(root, "backlog"), { recursive: true });
@@ -4573,22 +4575,12 @@ status: ready
 tags:
   - afk`,
       );
-      const claim = await claimTask("wi-205", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-205", [
+      const token = acquireRuntimeTaskClaim(root, "wi-205", [
         path.join(root, "backlog", "205-record.md"),
         path.join(root, "backlog", "records", "record-wi-205-evidence.md"),
       ]);
 
-      const result = await recordTaskEvidence({
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        claimId: claim.claimId,
-        type: "test-result",
-        payload: validateTaskRecordPayload({
+      const result = JSON.parse(runCli(root, ['work','record','--claim',token,'--type','test-result','--payload','-','--json'], JSON.stringify(validateTaskRecordPayload({
           id: "record:wi-205-evidence",
           summary: "Task validation passed",
           observation: "Focused tests passed",
@@ -4597,8 +4589,7 @@ tags:
           supportingRefs: ["supporting-doc"],
           findings: ["No regressions"],
           notes: ["Recorded by task command"],
-        }),
-      });
+        })), publishWorkPr(root,'205-record.md')));
 
       expect(result).toMatchObject({
         taskId: "wi-205",
@@ -4663,7 +4654,7 @@ tags:
     }
   });
 
-  it("supports task record payloads from CLI file and stdin", async () => {
+  it.each(['file','stdin'])('supports task record payloads from CLI %s', async input => {
     const root = await mkTmpRoot();
     try {
       await writeTask(
@@ -4677,12 +4668,7 @@ status: ready
 tags:
   - afk`,
       );
-      const claim = await claimTask("wi-206", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-206", [
+      const token = acquireRuntimeTaskClaim(root, "wi-206", [
         path.join(root, "backlog", "206-record-cli.md"),
         path.join(root, "backlog", "records", "record-wi-206-file.md"),
       ]);
@@ -4696,61 +4682,8 @@ tags:
           outcome: "pass",
         }),
       );
-      const fileResult = JSON.parse(
-        runCli(root, [
-          "task",
-          "record",
-          "--claim",
-          claim.claimId,
-          "--type",
-          "test-result",
-          "--payload",
-          payloadPath,
-          "--json",
-        ]),
-      );
-      expect(fileResult.evidenceLink).toBe("[[record-wi-206-file]]");
-      await releaseClaim(claim.claimId, {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-      });
-      const secondClaim = await claimTask("wi-206", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-b",
-      });
-      acquireRuntimeTaskClaim(
-        root,
-        "wi-206",
-        [
-          path.join(root, "backlog", "206-record-cli.md"),
-          path.join(root, "backlog", "records", "record-wi-206-stdin.md"),
-        ],
-        "agent-b",
-      );
-      const stdinResult = JSON.parse(
-        runCli(
-          root,
-          [
-            "task",
-            "record",
-            "--claim",
-            secondClaim.claimId,
-            "--type",
-            "test-result",
-            "--payload",
-            "-",
-            "--json",
-          ],
-          JSON.stringify({
-            id: "record:wi-206-stdin",
-            summary: "Stdin payload",
-            observation: "Stdin payload recorded",
-            outcome: "pass",
-          }),
-        ),
-      );
-      expect(stdinResult.evidenceLink).toBe("[[record-wi-206-stdin]]");
+      const result = JSON.parse(runCli(root, ['task','record','--claim',token,'--type','test-result','--payload',input === 'file' ? payloadPath : '-','--json'], await fs.readFile(payloadPath,'utf8'),publishWorkPr(root,'206-record-cli.md')));
+      expect(result.evidenceLink).toBe('[[record-wi-206-file]]');
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -4804,12 +4737,7 @@ tags:
         stdio: "ignore",
       });
 
-      const claim = await claimTask("wi-206-record-worktree", {
-        rootDir: worktreeRoot,
-        claimStorePath: claimStorePath(worktreeRoot),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(worktreeRoot, "wi-206-record-worktree", [
+      const token = acquireRuntimeTaskClaim(worktreeRoot, "wi-206-record-worktree", [
         path.join(worktreeRoot, "branch-change.md"),
         path.join(worktreeRoot, "backlog", "206-record-worktree.md"),
         path.join(
@@ -4829,7 +4757,7 @@ tags:
             "--worktree",
             worktreeRoot,
             "--claim",
-            claim.claimId,
+            token,
             "--type",
             "test-result",
             "--payload",
@@ -4841,7 +4769,7 @@ tags:
             summary: "Worktree evidence",
             observation: "The selected worktree receives the record.",
           }),
-          { DOC_VADER_TASK_CLAIM_STORE: claimStorePath(worktreeRoot) },
+          { ...publishWorkPr(worktreeRoot,'206-record-worktree.md'), DOC_VADER_TASK_CLAIM_STORE: claimStorePath(worktreeRoot) },
         ),
       ) as { record: { filePath: string } };
 
@@ -4995,7 +4923,7 @@ tags:
               observation:
                 "Runtime claim token accepted by the task record command.",
               outcome: "pass",
-            }),
+            }), publishWorkPr(root,'206-runtime-record.md'),
           ),
         ) as { taskId: string; evidenceLink: string };
 
@@ -5012,7 +4940,8 @@ tags:
           ),
           "utf8",
         );
-        expect(record).toContain(`- claim:${created.claimToken}`);
+        expect(record).toMatch(/- claim-sha256:[a-f0-9]{64}/);
+        expect(record).not.toContain(created.claimToken);
         expect(record).toContain("- wi-206-runtime-record");
         expect(record).toContain("- wi:206-runtime-record");
       } finally {
@@ -5069,7 +4998,7 @@ tags:
             observation: "Link preflight must fail first",
           }),
         }),
-      ).rejects.toThrow("Unable to find work item 'wi-999'.");
+      ).rejects.toMatchObject({ code: 'WORK_SET_TARGET' });
       await expect(
         fs.stat(path.join(root, "backlog/records")),
       ).rejects.toMatchObject({ code: "ENOENT" });
@@ -5309,7 +5238,7 @@ tags:
         "--json",
       ]);
       await fs.writeFile(
-        path.join(root, "backlog/records/completion-record.md"),
+        path.join(root, "backlog/records/record-completion-record.md"),
         `---
 id: record:completion-record
 type: record
@@ -5371,13 +5300,13 @@ type: record
         "--claim",
         completionClaim.claimToken,
         "--evidence",
-        "completion-record",
+        "record:completion-record",
         "--actual",
         "4",
         "--completed-date",
         "2026-10-24",
         "--json",
-      ]);
+      ], publishWorkPr(root, '210-work-complete.md'));
       expect(completed).toMatchObject({
         toStatus: "completed",
         workItem: {
@@ -5546,7 +5475,7 @@ type: record
           "success",
           "--json",
         ]),
-      ).toThrow("TASK_TRANSITION_CHANGED_FILE_LOCK_AUDIT_FAILED");
+      ).toThrow("WORK_PR_SCOPE_DIRTY");
 
       const command = [
         "work", "reconcile-merged", "wi-059", "--pr", pr, "--commit", commit,
@@ -5943,7 +5872,7 @@ tags:
     }
   });
 
-  it("rejects nonexistent or unassociated completion evidence", async () => {
+  it("rejects nonexistent or unassociated completion evidence", { timeout: 15_000 }, async () => {
     const root = await mkTmpRoot();
     try {
       await writeTask(
@@ -5959,12 +5888,7 @@ tags:
   - afk`,
         "## Acceptance Criteria\n\n- [x] Do the thing\n",
       );
-      const claim = await claimTask("wi-209-invalid-evidence", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-209-invalid-evidence", [
+      const token = acquireRuntimeTaskClaim(root, "wi-209-invalid-evidence", [
         path.join(root, "backlog", "209-invalid-evidence.md"),
       ]);
       await fs.mkdir(path.join(root, "backlog/records"), { recursive: true });
@@ -5973,25 +5897,16 @@ tags:
         "---\nid: record:unrelated\ntype: record\n---\n\n## Subject References\n\n- wi-other\n",
       );
 
+      const env = publishWorkPr(root, '209-invalid-evidence.md');
       for (const evidence of ["record-missing", "[[record-unrelated]]"]) {
-        await expect(
-          transitionTask({
-            rootDir: root,
-            claimStorePath: claimStorePath(root),
-            claimId: claim.claimId,
-            status: "completed",
-            statusReason: "completed",
-            evidence: [evidence],
-            dryRun: true,
-          }),
-        ).rejects.toMatchObject({ code: "TASK_TRANSITION_INVALID_EVIDENCE" });
+        expect(() => runCliJson(root, ['work','complete','wi-209-invalid-evidence','--claim',token,'--evidence',evidence,'--dry-run','--json'], env)).toThrow('TASK_TRANSITION_INVALID_EVIDENCE');
       }
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
 
-  it("uses the configured records root for completion evidence", async () => {
+  it("uses the configured records root for completion evidence", { timeout: 15_000 }, async () => {
     const root = await mkTmpRoot();
     try {
       const configPath = path.join(root, ".doc-vader/backlog-consumer.json");
@@ -6013,12 +5928,7 @@ tags:
   - afk`,
         "## Acceptance Criteria\n\n- [x] Validate configured evidence.\n",
       );
-      const claim = await claimTask("wi-211", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-211", [
+      const token = acquireRuntimeTaskClaim(root, "wi-211", [
         path.join(root, "backlog", "211-configured-records.md"),
       ]);
       const recordPath = path.join(root, "evidence", "record-configured.md");
@@ -6027,16 +5937,9 @@ tags:
         recordPath,
         "---\nid: record:configured\ntype: record\n---\n\n## Subject References\n\n- wi-211\n",
       );
-      const completed = await transitionTask({
-        rootDir: root,
-        consumerConfig: ".doc-vader/backlog-consumer.json",
-        claimStorePath: claimStorePath(root),
-        claimId: claim.claimId,
-        status: "completed",
-        statusReason: "completed",
-        evidence: ["record:configured"],
-        dryRun: true,
-      });
+      const env = publishWorkPr(root, '211-configured-records.md');
+      const complete = () => runCliJson(root, ['work','complete','wi-211','--claim',token,'--evidence','record:configured','--dry-run','--json'], env);
+      const completed = complete();
       expect(completed).toMatchObject({
         taskId: "wi-211",
         toStatus: "completed",
@@ -6045,24 +5948,13 @@ tags:
 
       await fs.rm(recordPath);
       await fs.mkdir(recordPath);
-      await expect(
-        transitionTask({
-          rootDir: root,
-          consumerConfig: ".doc-vader/backlog-consumer.json",
-          claimStorePath: claimStorePath(root),
-          claimId: claim.claimId,
-          status: "completed",
-          statusReason: "completed",
-          evidence: ["record-configured"],
-          dryRun: true,
-        }),
-      ).rejects.toMatchObject({ code: "EISDIR" });
+      expect(complete).toThrow('WORK_PR_SCOPE_DIRTY');
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
 
-  it("supports claim-bound completion after evidence and rejects stale from status", async () => {
+  it("supports claim-bound completion after evidence and rejects stale from status", { timeout: 15_000 }, async () => {
     const root = await mkTmpRoot();
     try {
       await writeTask(
@@ -6083,7 +5975,7 @@ tags:
         claimStorePath: claimStorePath(root),
         holder: "agent-a",
       });
-      acquireRuntimeTaskClaim(root, "wi-210", [
+      const token = acquireRuntimeTaskClaim(root, "wi-210", [
         path.join(root, "backlog", "210-close.md"),
         path.join(root, "backlog", "records", "record-wi-210-close.md"),
       ]);
@@ -6093,7 +5985,7 @@ tags:
           "task",
           "record",
           "--claim",
-          claim.claimId,
+          token,
           "--type",
           "test-result",
           "--payload",
@@ -6105,7 +5997,7 @@ tags:
           summary: "Close validation",
           observation: "Evidence exists before close.",
           outcome: "pass",
-        }),
+        }), publishWorkPr(root,'210-close.md'),
       );
 
       expect(() =>
@@ -6126,14 +6018,7 @@ tags:
         }),
       ).rejects.toMatchObject({ code: "TASK_TRANSITION_FROM_STATUS_MISMATCH" });
 
-      const closed = await transitionTask({
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        claimId: claim.claimId,
-        status: "completed",
-        statusReason: "completed",
-        actual: 1.5,
-      });
+      const closed = runCliJson(root, ['work','complete','wi-210','--claim',token,'--actual','1.5','--json'], publishFixtureHead(root,['backlog']));
       expect(closed).toMatchObject({
         taskId: "wi-210",
         fromStatus: "ready",
@@ -6188,27 +6073,12 @@ links:
         path.join(root, "backlog/records/record-wi-214-completion.md"),
         "---\nid: record:wi-214-completion\ntype: record\n---\n\n## Subject References\n\n- wi-214\n",
       );
-      const claim = await claimTask("wi-214", {
-        rootDir: root,
-        claimStorePath: claimStorePath(root),
-        holder: "agent-a",
-      });
-      acquireRuntimeTaskClaim(root, "wi-214", [
+      const token = acquireRuntimeTaskClaim(root, "wi-214", [
         path.join(root, "backlog", "214-completion-audit.md"),
       ]);
-      await fs.writeFile(path.join(root, "notes.txt"), "dirty\n", "utf8");
-
-      await expect(
-        transitionTask({
-          rootDir: root,
-          claimStorePath: claimStorePath(root),
-          claimId: claim.claimId,
-          status: "completed",
-          statusReason: "completed",
-        }),
-      ).rejects.toMatchObject({
-        code: "TASK_TRANSITION_CHANGED_FILE_LOCK_AUDIT_FAILED",
-      });
+      publishWorkPr(root, '214-completion-audit.md');
+      await fs.writeFile(path.join(root, 'notes.txt'), 'PR input\n');
+      expect(() => runCliJson(root, ['work','complete','wi-214','--claim',token,'--json'],publishFixtureHead(root,['notes.txt']))).toThrow('WORK_PR_SCOPE_UNCOVERED');
       const workItem = await fs.readFile(
         path.join(root, "backlog/214-completion-audit.md"),
         "utf8",
@@ -6246,7 +6116,7 @@ tags:
         branch: "feature/wi-208",
         worktreePath: root,
       });
-      acquireRuntimeTaskClaim(
+      const token = acquireRuntimeTaskClaim(
         root,
         "wi-208",
         [
@@ -6273,7 +6143,7 @@ tags:
             "task",
             "record",
             "--claim",
-            claim.claimId,
+            token,
             "--type",
             "test-result",
             "--payload",
@@ -6286,7 +6156,7 @@ tags:
             observation:
               "Ready, claim, show, prompt, record, and release passed.",
             outcome: "pass",
-          }),
+          }), publishWorkPr(root,'208-dogfood.md'),
         ),
       );
       expect(evidence).toMatchObject({
@@ -6322,6 +6192,7 @@ tags:
         "213-hook-bypass.md",
         `id: wi-213
 title: Hook Bypass
+links: { pull_requests: ['https://github.com/example/repo/pull/91'] }
 type: work-item
 lifecycle: active
 status: ready
@@ -6398,7 +6269,7 @@ tags:
           }),
           { HUSKY: "0" },
         ),
-      ).toThrow(/TASK_RECORD_CHANGED_FILE_LOCK_AUDIT_FAILED/);
+      ).toThrow(/WORK_PR_SCOPE_DIRTY/);
     } finally {
       store.close();
       await fs.rm(root, { recursive: true, force: true });

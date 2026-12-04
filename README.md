@@ -77,6 +77,10 @@ doc-vader work-item transition \
   --assignee alice
 ```
 
+### Worktree ownership
+
+Claim-backed commands coordinate writers through a claim and locks on their output paths. For example, `dv work record` needs locks on both the new Record and the Work Item it links. Direct edits, formatters, checkouts, and rebases that touch locked paths are outside the supported concurrency model. Wait until the locks are released before using those tools on the same files.
+
 ## CLI Reference
 
 Run `doc-vader --help` or `doc-vader <command> --help` for full option listings.

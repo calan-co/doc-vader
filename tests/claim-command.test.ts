@@ -1,3 +1,4 @@
+import { publishFixtureHead, publishWorkPr } from './helper/published-work-pr.js';
 import { afterEach, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import { execFile, execFileSync } from "node:child_process";
@@ -33,11 +34,12 @@ async function mkRoot(): Promise<string> {
   return root;
 }
 
-function runCli(root: string, args: string[], input?: string): string {
+function runCli(root: string, args: string[], input?: string, env?: NodeJS.ProcessEnv): string {
   return execFileSync("node", ["--import", tsxImport, cliPath, ...args], {
     cwd: root,
     encoding: "utf8",
     input,
+    env: { ...process.env, ...env },
   });
 }
 
@@ -174,7 +176,7 @@ tags:
             summary: "Completion validation",
             observation: "Claim-scoped completion recorded evidence.",
             outcome: "pass",
-          }),
+          }), publishWorkPr(root,'60373-create.md'),
         ),
       ) as { taskId: string; evidenceLink: string };
       expect(evidence).toMatchObject({
@@ -190,7 +192,7 @@ tags:
           "--outcome",
           "success",
           "--json",
-        ]),
+        ], undefined, publishFixtureHead(root,['backlog'])),
       ) as {
         claimId: string;
         taskId: string;
@@ -357,7 +359,7 @@ tags:
             summary: "Dry run validation",
             observation: "Evidence exists before dry-run completion.",
             outcome: "pass",
-          }),
+          }), publishWorkPr(root,'60373-dry-run.md'),
         ),
       );
 
@@ -370,7 +372,7 @@ tags:
           "success",
           "--dry-run",
           "--json",
-        ]),
+        ], undefined, publishFixtureHead(root,['backlog'])),
       ) as { dryRun: boolean; taskId: string };
       expect(preview).toMatchObject({
         dryRun: true,

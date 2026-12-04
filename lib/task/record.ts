@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from "node:child_process";
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
@@ -14,6 +15,7 @@ import { loadTaskModel } from "./model.js";
 import { openRuntimeSqliteStore } from "../runtime/index.js";
 import { canonicalizeClaimScopeRef } from "../runtime/scope-locks.js";
 import { getClaimStatus } from "./claims.js";
+import { auditPullRequestScope, pinnedBlob, type PullRequestScope } from '../work/pull-request-scope.js';
 import { TaskCommandError } from "./errors.js";
 
 export interface RecordPayload {
@@ -44,6 +46,7 @@ export interface TaskRecordResult {
   taskId: string;
   record: CreateRecordResult;
   evidenceLink: string;
+  scope?: PullRequestScope;
 }
 
 function requireString(
@@ -460,16 +463,13 @@ export async function recordTaskEvidence(options: {
   });
 
   const evidenceLink = `[[${path.basename(recordPreflight.filePath, ".md")}]]`;
-  const workItemPreflight = await linkWorkItem({
-    rootDir,
-    consumerConfig,
-    id: claim.taskId,
-    kind: "evidence",
-    value: evidenceLink,
-    dryRun: true,
-  });
+  const linkOptions = { rootDir, consumerConfig, id: claim.taskId, kind: 'evidence' as const, value: evidenceLink, canonicalTarget: !historical };
+  const workItemPreflight = await linkWorkItem({ ...linkOptions, dryRun: true });
 
-  const runtimeAudit = runRuntimeClaimCoverageAudit({
+  const binding = {root: rootDir, taskId: claim.taskId,
+    claimId: options.claimId, workItem: workItemPreflight.filePath, newRecord: recordPreflight.filePath};
+  const scope = historical ? undefined : auditPullRequestScope(binding);
+  const runtimeAudit = historical && runRuntimeClaimCoverageAudit({
     rootDir,
     taskId: claim.taskId,
     requiredPaths: [
@@ -478,7 +478,7 @@ export async function recordTaskEvidence(options: {
     ],
     excludedPaths: historical?.changedFiles,
   });
-  if (!runtimeAudit.passed) {
+  if (runtimeAudit && !runtimeAudit.passed) {
     throw new TaskCommandError(
       "TASK_RECORD_CHANGED_FILE_LOCK_AUDIT_FAILED",
       `Task '${claim.taskId}' record coverage failed changed-file lock audit.`,
@@ -486,23 +486,36 @@ export async function recordTaskEvidence(options: {
     );
   }
 
+  if (scope) auditPullRequestScope(binding, scope);
   const record = await createRecord({
     rootDir,
     ...recordOptions,
+    ...(scope ? {
+      exclusiveFilePath: path.resolve(rootDir, scope.outputs[1]),
+      subjects: recordOptions.subjects?.map(subject => subject === `claim:${options.claimId}`
+        ? `claim-sha256:${createHash('sha256').update(options.claimId).digest('hex')}` : subject),
+      notes: [...(recordOptions.notes ?? []), `Verified PR scope: ${JSON.stringify(scope)}`],
+    } : {}),
     dryRun: options.dryRun,
   });
-  await linkWorkItem({
-    rootDir,
-    consumerConfig,
-    id: claim.taskId,
-    kind: "evidence",
-    value: evidenceLink,
-    dryRun: options.dryRun,
-  });
+  if (scope && !options.dryRun) {
+    const [workItem, createdRecord] = scope.outputs;
+    try {
+      const bytes = pinnedBlob(rootDir, scope.head, workItem);
+      if (!bytes) throw new Error('Missing original Work Item blob');
+      await linkWorkItem({ ...linkOptions, pinnedTarget: { filePath: path.resolve(rootDir, workItem), bytes } });
+    } catch (error) {
+      throw new TaskCommandError('TASK_RECORD_LINK_FAILED', 'Record created but not linked. Inspect both outputs before retrying.',
+        { record: createdRecord, workItem, cause: String(error) });
+    }
+  } else {
+    await linkWorkItem({ ...linkOptions, dryRun: options.dryRun });
+  }
   return {
     claimId: options.claimId,
     taskId: claim.taskId,
     record,
     evidenceLink,
+    ...(scope ? {scope} : {}),
   };
 }

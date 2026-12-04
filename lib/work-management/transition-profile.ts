@@ -20,6 +20,8 @@ export const RESERVED_WORK_ACTION_VERBS = new Set([
   'ready',
   'capabilities',
   'select',
+  'create',
+  'set',
   'show',
   'status',
   'prompt',
@@ -777,7 +779,10 @@ export function compileTransitionProfile(
     }
   }
 
+  const ruleIds = new Set<string>();
   for (const [index, rule] of typedProfile.transitions.rules.entries()) {
+    if (ruleIds.has(rule.id)) addDiagnostic(diagnostics, `/transitions/rules/${index}/id`, 'duplicate rule id');
+    ruleIds.add(rule.id);
     validateSelector(
       rule.from,
       `/transitions/rules/${index}/from`,
