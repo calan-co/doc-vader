@@ -4,9 +4,9 @@ id: wi-60540
 title: Configure path-scoped backlog audit policy
 type: work-item
 subtype: task
-lifecycle: draft
-status: draft
-status_reason: awaiting-approval
+lifecycle: active
+status: ready
+status_reason: prioritized
 priority: high
 links:
   depends_on:
@@ -16,6 +16,20 @@ links:
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
+transition_receipts:
+  - item: wi:60540
+    at: '2026-12-04T04:47:13.939Z'
+    before_sha256: 99b27ca0e9c1d6a0062240738d97b2b3c7145595aaa95faec3076c32f1e3034c
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
