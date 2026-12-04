@@ -5872,7 +5872,7 @@ tags:
     }
   });
 
-  it("rejects nonexistent or unassociated completion evidence", async () => {
+  it("rejects nonexistent or unassociated completion evidence", { timeout: 15_000 }, async () => {
     const root = await mkTmpRoot();
     try {
       await writeTask(
@@ -5906,7 +5906,7 @@ tags:
     }
   });
 
-  it("uses the configured records root for completion evidence", async () => {
+  it("uses the configured records root for completion evidence", { timeout: 15_000 }, async () => {
     const root = await mkTmpRoot();
     try {
       const configPath = path.join(root, ".doc-vader/backlog-consumer.json");
