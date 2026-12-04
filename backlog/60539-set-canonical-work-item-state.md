@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: critical
+completed_date: '2026-12-03'
 links:
   depends_on:
     - '[[60538-add-template-backed-dv-create]]'
@@ -92,7 +93,6 @@ transition_receipts:
       outputs:
         - backlog/60539-set-canonical-work-item-state.md
       digest: cbcf55032ee20d0d2682519c3f40b974c17d4fd0aa2e15a3d701d9808278581d
-completed_date: '2026-12-03'
 ---
 
 ## Goal
