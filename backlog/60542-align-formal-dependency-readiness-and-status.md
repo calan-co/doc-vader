@@ -1,23 +1,25 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60542'
-title: 'Align formal dependency readiness and status'
-subtype: 'bug'
-priority: 'high'
-tags:
-  - 'afk'
-  - 'bug'
-  - 'work-management'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60542
+title: Align formal dependency readiness and status
+type: work-item
+subtype: bug
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
 links:
   pull_requests:
-    - 'https://github.com/calan-co/doc-vader/pull/138'
+    - https://github.com/calan-co/doc-vader/pull/138
   reference:
     - '[[../docs/architecture/decisions/adr-008-work-item-governance-kernel]]'
+  evidence:
+    - '[[record-20261204-105806-60542]]'
+tags:
+  - afk
+  - bug
+  - work-management
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal
