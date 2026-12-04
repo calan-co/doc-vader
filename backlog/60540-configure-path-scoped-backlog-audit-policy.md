@@ -1,19 +1,21 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60540'
-title: 'Configure path-scoped backlog audit policy'
-subtype: 'task'
-priority: 'high'
-tags:
-  - 'afk'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60540
+title: Configure path-scoped backlog audit policy
+type: work-item
+subtype: task
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
 links:
   depends_on:
     - '[[60539-set-canonical-work-item-state]]'
+  evidence:
+    - '[[record-20261204-044321-60540]]'
+tags:
+  - afk
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal
