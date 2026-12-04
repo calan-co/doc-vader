@@ -86,7 +86,7 @@ export function auditPullRequestScope(options: {
     try { return execFileSync(bin, args, { cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe'], timeout: 30_000 }); }
     catch { return fail(`Cannot verify ${bin} ${args[0]}`); }
   };
-  const git = (...args: string[]) => exec('git', args);
+  const git = (...args: string[]) => exec('git', ['--no-replace-objects', ...args]);
   const clean = () => {
     if (git('status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none')) throw new TaskCommandError('WORK_PR_SCOPE_DIRTY','Index, worktree and untracked paths must match the published head.');
   };
@@ -117,7 +117,7 @@ export function auditPullRequestScope(options: {
   const remote = git('ls-remote','--refs','origin', ...refs).trim().split('\n').sort();
   if (JSON.stringify(remote) !== JSON.stringify([`${m.head.sha}\t${refs[0]}`,`${m.base.sha}\t${refs[1]}`].sort())) fail('Remote ref OIDs differ from PR metadata');
   if (!/^[a-f0-9]{40}$/.test(git('merge-base','--all',m.base.sha,m.head.sha).trim())) fail('No unique merge base');
-  const inputs = git('diff','--no-ext-diff','--no-renames','--name-only','-z',`${m.base.sha}...${m.head.sha}`,'--').split('\0').filter(Boolean).sort();
+  const inputs = git('diff','--no-ext-diff','--no-renames','--ignore-submodules=none','--name-only','-z',`${m.base.sha}...${m.head.sha}`,'--').split('\0').filter(Boolean).sort();
   if (!inputs.length || inputs.some(p => /[\\\x00-\x1f\uFFFD]/.test(p))) fail('Empty or unsupported Git changeset');
   const outputs = [options.workItem,...(options.newRecord ? [options.newRecord] : [])].map((file,i) => {
     const abs = path.resolve(root,file), rel = path.relative(root,abs).split(path.sep).join('/');

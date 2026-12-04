@@ -15,7 +15,7 @@ import { loadTaskModel } from "./model.js";
 import { openRuntimeSqliteStore } from "../runtime/index.js";
 import { canonicalizeClaimScopeRef } from "../runtime/scope-locks.js";
 import { getClaimStatus } from "./claims.js";
-import { auditPullRequestScope, type PullRequestScope } from '../work/pull-request-scope.js';
+import { auditPullRequestScope, pinnedBlob, type PullRequestScope } from '../work/pull-request-scope.js';
 import { TaskCommandError } from "./errors.js";
 
 export interface RecordPayload {
@@ -498,7 +498,19 @@ export async function recordTaskEvidence(options: {
     } : {}),
     dryRun: options.dryRun,
   });
-  await linkWorkItem({ ...linkOptions, dryRun: options.dryRun });
+  if (scope && !options.dryRun) {
+    const [workItem, createdRecord] = scope.outputs;
+    try {
+      const bytes = pinnedBlob(rootDir, scope.head, workItem);
+      if (!bytes) throw new Error('Missing original Work Item blob');
+      await linkWorkItem({ ...linkOptions, pinnedTarget: { filePath: path.resolve(rootDir, workItem), bytes } });
+    } catch (error) {
+      throw new TaskCommandError('TASK_RECORD_LINK_FAILED', 'Record created but not linked. Inspect both outputs before retrying.',
+        { record: createdRecord, workItem, cause: String(error) });
+    }
+  } else {
+    await linkWorkItem({ ...linkOptions, dryRun: options.dryRun });
+  }
   return {
     claimId: options.claimId,
     taskId: claim.taskId,

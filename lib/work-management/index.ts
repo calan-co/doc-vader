@@ -1,7 +1,8 @@
 import matter from "gray-matter";
 import yaml from "js-yaml";
 import { execFileSync } from "node:child_process";
-import { existsSync, promises as fs } from "node:fs";
+import { constants, existsSync, promises as fs } from "node:fs";
+import { randomUUID } from 'node:crypto';
 import * as path from "node:path";
 import type { SubjectResolverName } from "../backlog/scan-types.js";
 import {
@@ -92,6 +93,7 @@ export interface TransitionWorkItemOptions {
 
 export interface LinkWorkItemOptions {
   canonicalTarget?: boolean;
+  pinnedTarget?: { filePath: string; bytes: Buffer };
   rootDir?: string;
   consumerConfig?: string;
   id: string;
@@ -588,6 +590,10 @@ function stringifyMarkdown(frontmatter: Frontmatter, body: string): string {
 
 async function readMarkdown(filePath: string): Promise<MarkdownDocument> {
   const raw = await fs.readFile(filePath, "utf8");
+  return parseMarkdown(filePath, raw);
+}
+
+function parseMarkdown(filePath: string, raw: string): MarkdownDocument {
   const parsed = matter(raw);
   return {
     filePath,
@@ -1069,10 +1075,11 @@ export async function linkWorkItem(
 ): Promise<LinkWorkItemResult> {
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const config = await loadConsumerConfig(rootDir, options.consumerConfig);
-  const filePath = options.canonicalTarget
+  const pinned = options.pinnedTarget;
+  const filePath = pinned?.filePath ?? (options.canonicalTarget
     ? await resolveCanonicalItem(rootDir, options.id)
-    : await resolveWorkItemFile(rootDir, config, options.id);
-  const document = await readMarkdown(filePath);
+    : await resolveWorkItemFile(rootDir, config, options.id));
+  const document = pinned ? parseMarkdown(filePath, pinned.bytes.toString()) : await readMarkdown(filePath);
   const links = ensureWorkItemLinks(document.frontmatter);
   const bucketKey = options.kind === "pr" ? "pull_requests" : options.kind;
   const normalizedValue = normalizeLink(options.kind, options.value);
@@ -1081,7 +1088,28 @@ export async function linkWorkItem(
     normalizedValue,
   ]);
 
-  if (!options.dryRun) {
+  if (pinned && !options.dryRun) {
+    // Stage bytes derived only from the original blob. Rename never follows a
+    // replacement symlink and never patches an inode moved to another WI path.
+    const original = await fs.lstat(filePath);
+    if (!original.isFile() || await fs.realpath(filePath) !== filePath) throw new Error('Unsafe Work Item output');
+    await fs.access(filePath, constants.W_OK);
+    const temp = path.join(path.dirname(filePath), `.record-link-${randomUUID()}.tmp`);
+    const handle = await fs.open(temp, 'wx', original.mode & 0o777);
+    try {
+      try { await handle.writeFile(stringifyMarkdown(document.frontmatter, document.body)); }
+      finally { await handle.close(); }
+      // Resolution checks uniqueness; it must never choose the write destination.
+      if (await resolveCanonicalItem(rootDir, options.id) !== filePath || await fs.realpath(filePath) !== filePath ||
+          !(await fs.lstat(filePath)).isFile() || !(await fs.readFile(filePath)).equals(pinned.bytes)) {
+        throw new Error('Audited Work Item changed before linking');
+      }
+      await fs.rename(temp, filePath);
+    } catch (error) {
+      await fs.unlink(temp);
+      throw error;
+    }
+  } else if (!options.dryRun) {
     await writeMarkdown(filePath, document.frontmatter, document.body);
   }
 

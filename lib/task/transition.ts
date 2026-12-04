@@ -7,7 +7,8 @@ import {
   loadConsumerConfig,
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
-import { evaluateTransition } from "../work-management/frontmatter-lint.js";
+import { evaluateTransition, loadSchemas } from "../work-management/frontmatter-lint.js";
+import { resolveStateVector } from "../work-management/transition-profile.js";
 import { auditPullRequestScope, matchingPinnedBlob, pinnedBlob, type PullRequestScope } from '../work/pull-request-scope.js';
 import { getClaimStatus } from "./claims.js";
 import { TaskCommandError } from "./errors.js";
@@ -383,8 +384,15 @@ async function applyTaskTransition(options: {
     status_reason: toStatusReason ?? null,
   };
   let evaluation: ReturnType<typeof evaluateTransition>;
+  let terminalEdge = false;
   try {
-    evaluation = evaluateTransition(previous, current);
+    if (toStatus === 'completed') {
+      const { transitionProfile: profile } = loadSchemas(options.rootDir);
+      evaluation = evaluateTransition(resolveStateVector(profile, previous), resolveStateVector(profile, current), profile.transitions);
+      terminalEdge = profile.transitions.rules.find(rule => rule.id === evaluation.matchedRuleId)?.edgeCategory === 'terminal';
+    } else {
+      evaluation = evaluateTransition(previous, current);
+    }
   } catch (error) {
     throw new TaskCommandError(
       "TASK_TRANSITION_INVALID_TARGET",
@@ -392,7 +400,7 @@ async function applyTaskTransition(options: {
       { fromStatus, toStatus, toStatusReason },
     );
   }
-  if (!evaluation.allowed) {
+  if (!evaluation.allowed || (toStatus === 'completed' && !terminalEdge)) {
     throw new TaskCommandError(
       "TASK_TRANSITION_DISALLOWED",
       `Transition from '${fromStatus}' to '${toStatus}' is not allowed by the work-management profile.`,

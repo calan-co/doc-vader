@@ -34,6 +34,15 @@ function project(pr?: string, fault = '') {
     mkdirSync(path.join(root,'published-evidence'));
     writeFileSync(path.join(root,'published-evidence/record-ci.md'),evidence); git('add','published-evidence');
   }
+  if (fault === 'wrong-category-complete') {
+    const profilePath = 'schemas/work-management/workflows/default/transition-profile.json';
+    const profile = JSON.parse(readFileSync(profilePath,'utf8'));
+    // The ordinary terminal rule still matches, but a more specific execution rule wins.
+    profile.transitions.rules.push({id:'ready-completed-override',edgeCategory:'execution',decision:'allow',
+      from:{status:'ready',reason:'auto'},to:{status:'completed',reason:'completed'}});
+    mkdirSync(path.join(root,path.dirname(profilePath)),{recursive:true});
+    writeFileSync(path.join(root,profilePath),JSON.stringify(profile)); git('add',profilePath);
+  }
   const inherited = 'docs/legacy/other.MD';
   if (fault.startsWith('omitted-alias')) {
     mkdirSync(path.join(root,'docs/legacy'),{recursive:true});
@@ -46,7 +55,12 @@ function project(pr?: string, fault = '') {
     mkdirSync(path.join(root,'backlog/records'),{recursive:true});
     writeFileSync(path.join(root,record),evidence); git('add',record);
   }
-  git('add','.gitignore'); git('commit','-m','base');
+  git('add','.gitignore');
+  if (fault === 'gitlink') {
+    const moduleCommit = git('commit-tree',git('write-tree'),'-m','module');
+    git('update-index','--add','--cacheinfo',`160000,${moduleCommit},module`);
+  }
+  git('commit','-m','base');
   git('switch','-c','feature/123');
   if (fault === 'omitted-parent') git('sparse-checkout','set','--no-cone','/*','!/backlog/records');
   mkdirSync(path.join(root,fault === 'omitted-parent' ? 'backlog' : 'backlog/records'),{recursive:true});
@@ -59,6 +73,15 @@ function project(pr?: string, fault = '') {
     } else if (!fault.startsWith('config-')) writeFileSync(path.join(root,record),evidence);
     writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('  pull_requests:',"  evidence: ['[[record-ci]]']\n  pull_requests:"));
     if (fault !== 'ignored-complete' && !fault.startsWith('config-')) git('add',record);
+  }
+  const extraInput = fault === 'gitlink' ? 'module' : 'dependency.txt';
+  let replacement: string | undefined;
+  if (fault === 'gitlink') {
+    git('update-index','--force-remove',extraInput);
+    git('config','diff.ignoreSubmodules','all');
+  } else if (fault === 'replacement') {
+    writeFileSync(path.join(root,extraInput),'dependency\n'); git('add',extraInput);
+    replacement = git('commit-tree',git('write-tree'),'-m','alternate base');
   }
   const collision = fault.startsWith('duplicate') || fault.startsWith('non-wi');
   if (collision) {
@@ -78,7 +101,17 @@ function project(pr?: string, fault = '') {
   const repo = { id: 19, full_name: 'example/repo' }, url = 'https://github.com/example/repo/pull/91';
   const meta = {id:77,number:91,state:'open',html_url:url,head:{ref:'feature/123',sha:git('rev-parse','HEAD'),repo},base:{ref:'staging',sha:git('rev-parse','staging'),repo}};
   const remote = path.join(root,'.git','fixture.git'); git('clone','--bare',root,remote);
+  if (replacement) git('replace',meta.base.sha,replacement);
   writeFileSync(hook, `const cp=require('node:child_process'), exec=cp.execFileSync, meta=${JSON.stringify(meta)}; let calls=0;
+    const fs=require('node:fs'), write=fs.promises.writeFile, fault=${JSON.stringify(fault)};
+    fs.promises.writeFile=async (file,...args)=>{
+      await write(file,...args);
+      if(file===require('node:path').resolve(${JSON.stringify(record)}) && args[1]?.flag==='wx') {
+        if(fault==='link-move') fs.renameSync(${JSON.stringify(wi)},'backlog/moved.md');
+        if(fault==='link-edit') fs.appendFileSync(${JSON.stringify(wi)},'concurrent edit\\n');
+        if(fault==='link-symlink') { fs.renameSync(${JSON.stringify(wi)},'.git/original.md'); fs.symlinkSync('../.git/original.md',${JSON.stringify(wi)}); }
+      }
+    };
     cp.execFileSync=(bin,args,opts)=>{ if(bin==='gh') {
       if(!args.includes('repos/example/repo/pulls/91')) throw Error('Unexpected provider request');
       calls++; if(${JSON.stringify(fault)}==='fork') meta.head.repo={id:30,full_name:'other/repo'};
@@ -89,7 +122,7 @@ function project(pr?: string, fault = '') {
     } if(bin==='git' && (args.includes('fetch') || args.includes('ls-remote'))) args=args.map(a=>a==='origin'?${JSON.stringify(remote)}:a);
     const result=exec(bin,args,opts);
     // Schedule a competing publication (or a config refresh) after the final clean check.
-    if(calls===2 && bin==='git' && args.includes('--ignore-submodules=none')) {
+    if(calls===2 && bin==='git' && args.includes('status') && args.includes('--ignore-submodules=none')) {
       const fs=require('node:fs');
       if(${JSON.stringify(fault)}==='contention') fs.writeFileSync(${JSON.stringify(path.join(root,record))}, 'winning evidence', {flag:'wx'});
       if(${JSON.stringify(fault)}==='record-root-change') fs.writeFileSync('.doc-vader/backlog-consumer.json', JSON.stringify({roots:{records:'elsewhere'}}));
@@ -133,11 +166,36 @@ it.each(['contention','record-root-change'])('does not replace or redirect the a
   else expect(existsSync(path.join(root,record))).toBe(false);
   expect(existsSync(path.join(root,'elsewhere/record-ci.md'))).toBe(false);
 });
+it.each(['link-move','link-edit','link-symlink'])('retains the created Record without linking a drifted Work Item: %s', {timeout:30_000}, fault => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  const before = readFileSync(path.join(root,wi),'utf8');
+  const result = run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(1); expect(result.stdout).toBe('');
+  expect(JSON.parse(result.stderr).error).toMatchObject({code:'TASK_RECORD_LINK_FAILED',details:{record,workItem:wi}});
+  expect(readFileSync(path.join(root,record),'utf8')).toContain('Verified PR scope:');
+  const surviving = fault === 'link-move' ? 'backlog/moved.md' : fault === 'link-symlink' ? '.git/original.md' : wi;
+  expect(readFileSync(path.join(root,surviving),'utf8')).toBe(before + (fault === 'link-edit' ? 'concurrent edit\n' : ''));
+  if (fault === 'link-move') expect(existsSync(path.join(root,wi))).toBe(false);
+});
+it.each([['gitlink','module'],['replacement','dependency.txt']])('covers the original published input despite local %s settings', {timeout:30_000}, (fault,extraInput) => {
+  const {root,run,git,token}=project('https://github.com/example/repo/pull/91',fault);
+  const args = ['work','record','--claim',token,'--type','test-result','--payload','-','--json'];
+  expect(git('diff','--name-only','staging...HEAD')).toBe(wi);
+  const before = readFileSync(path.join(root,wi));
+  const uncovered = run(...args);
+  expect(uncovered.status,uncovered.stderr).toBe(1);
+  expect(JSON.parse(uncovered.stderr).error.code,uncovered.stderr).toBe('WORK_PR_SCOPE_UNCOVERED');
+  expect(readFileSync(path.join(root,wi))).toEqual(before); expect(existsSync(path.join(root,record))).toBe(false);
+  const lock = run('lock','create','--claim',token,extraInput,'--json'); expect(lock.status,lock.stderr).toBe(0);
+  const covered = run(...args); expect(covered.status,covered.stderr).toBe(0);
+  expect(JSON.parse(covered.stdout).scope).toMatchObject({inputs:[wi,extraInput],outputs:[wi,record],base:git('rev-parse','staging')});
+});
 it('uses Git three-dot paths as inputs and separately locks generated record and WI outputs', {timeout:30_000}, () => {
   const {root,git,run,token}=project('https://github.com/example/repo/pull/91');
   const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
   expect(result.status,result.stderr).toBe(0); const {scope}=JSON.parse(result.stdout);
   expect(scope).toMatchObject({pr:'https://github.com/example/repo/pull/91',head:git('rev-parse','HEAD'),base:git('rev-parse','staging'),inputs:[wi],outputs:[wi,record]});
+  expect(readFileSync(path.join(root,wi),'utf8')).toContain('[[record-ci]]');
   expect(readFileSync(path.join(root,record),'utf8')).toContain(scope.digest);
   expect(readFileSync(path.join(root,record),'utf8')).not.toContain(token);
 });
@@ -206,6 +264,13 @@ it.each(['config-local-complete','config-symlink-complete','config-pinned-comple
     expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_INVALID_EVIDENCE');
   }
   expect(readFileSync(path.join(root,wi))).toEqual(before);
+});
+it.each(['dry-run','write'])('work complete rejects a winning nonterminal rule: %s', {timeout:30_000}, mode => {
+  const {root,run,git,token}=project('https://github.com/example/repo/pull/91','wrong-category-complete');
+  const before = readFileSync(path.join(root,wi));
+  const result = run('work','complete','wi-123','--claim',token,'--json',...(mode === 'dry-run' ? ['--dry-run'] : []));
+  expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_DISALLOWED');
+  expect(readFileSync(path.join(root,wi))).toEqual(before); expect(git('status','--porcelain')).toBe('');
 });
 it('work complete validates the same pinned scope, including on dry run', {timeout:30_000}, () => {
   const {root,git,run,token}=project('https://github.com/example/repo/pull/91','complete');

@@ -1309,7 +1309,7 @@ function toExecuteScopeLockDescriptors(
 
 function gitOutput(rootDir: string, args: string[]): string | undefined {
   try {
-    return execFileSync("git", args, {
+    return execFileSync("git", ["--no-replace-objects", ...args], {
       cwd: rootDir,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -2479,6 +2479,7 @@ export class RuntimeSqliteStore {
         "--name-status",
         "-z",
         "--find-renames",
+        "--ignore-submodules=none",
         `${manifest.commit_sha}^1`,
         manifest.commit_sha,
       ]),
@@ -2520,6 +2521,7 @@ export class RuntimeSqliteStore {
         "--name-status",
         "-z",
         "--find-renames",
+        "--ignore-submodules=none",
         `${mergeTargetRef}...HEAD`,
       ]),
       this.rootDir,
@@ -2530,6 +2532,7 @@ export class RuntimeSqliteStore {
         "--name-status",
         "-z",
         "--find-renames",
+        "--ignore-submodules=none",
         "HEAD",
       ]),
       this.rootDir,
