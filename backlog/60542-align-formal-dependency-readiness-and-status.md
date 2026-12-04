@@ -4,9 +4,9 @@ id: wi-60542
 title: Align formal dependency readiness and status
 type: work-item
 subtype: bug
-lifecycle: draft
-status: draft
-status_reason: awaiting-approval
+lifecycle: active
+status: ready
+status_reason: prioritized
 priority: high
 links:
   pull_requests:
@@ -20,6 +20,20 @@ tags:
   - bug
   - work-management
 $content_schema: schemas/work-management/content/work-item.json
+transition_receipts:
+  - item: wi:60542
+    at: '2026-12-04T13:38:26.520Z'
+    before_sha256: a24bf999978b1064d102820d2e48b4088b4b8ad3eea590c8a516b3b23486a077
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
