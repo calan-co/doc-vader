@@ -1,24 +1,26 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'work-item:integration-independent-work-and-policy-architecture'
-title: 'Align Work package and policy architecture with integration boundaries'
-summary: 'Capture and deliver the agreed Work-package/store seam, legacy integration migration, and path-scoped atomic-policy direction.'
-subtype: 'epic'
-priority: 'high'
-tags:
-  - 'architecture'
-  - 'work-management'
-  - 'policy'
-  - 'hitl'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: work-item:integration-independent-work-and-policy-architecture
+title: Align Work package and policy architecture with integration boundaries
+summary: Capture and deliver the agreed Work-package/store seam, legacy integration migration, and path-scoped atomic-policy direction.
+type: work-item
+subtype: epic
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
 links:
   reference:
     - '[[../docs/architecture/decisions/adr-015-integration-independent-work-execution-principles]]'
     - '[[../docs/architecture/decisions/adr-016-path-scoped-atomic-policy-architecture]]'
+  evidence:
+    - '[[record-20261204-051545-integration-independent-work-and-policy-architecture]]'
+tags:
+  - architecture
+  - work-management
+  - policy
+  - hitl
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal

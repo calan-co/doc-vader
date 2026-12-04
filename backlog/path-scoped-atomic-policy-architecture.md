@@ -1,24 +1,26 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'work-item:path-scoped-atomic-policy-architecture'
-title: 'Adopt path-scoped atomic policy architecture'
-summary: 'Implement the ADR-016 policy model so repositories opt into independently testable policies by path with explicit notification and blocking behavior.'
-subtype: 'feature'
-priority: 'high'
-tags:
-  - 'architecture'
-  - 'policy'
-  - 'validation'
-  - 'hitl'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: work-item:path-scoped-atomic-policy-architecture
+title: Adopt path-scoped atomic policy architecture
+summary: Implement the ADR-016 policy model so repositories opt into independently testable policies by path with explicit notification and blocking behavior.
+type: work-item
+subtype: feature
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
 links:
   reference:
     - '[[../docs/architecture/decisions/adr-010-composable-evaluation-primitives]]'
     - '[[../docs/architecture/decisions/adr-016-path-scoped-atomic-policy-architecture]]'
+  evidence:
+    - '[[record-20261204-051545-path-scoped-atomic-policy-architecture]]'
+tags:
+  - architecture
+  - policy
+  - validation
+  - hitl
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal

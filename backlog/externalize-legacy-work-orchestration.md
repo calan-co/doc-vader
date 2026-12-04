@@ -1,26 +1,28 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'work-item:externalize-legacy-work-orchestration'
-title: 'Externalize legacy Git and Sandcastle Work orchestration'
-summary: 'Move current task-specific Git, worktree, SQLite runtime, and Sandcastle assumptions behind an external integration boundary while preserving explicit compatibility.'
-subtype: 'feature'
-priority: 'high'
-tags:
-  - 'architecture'
-  - 'migration'
-  - 'integration'
-  - 'work-management'
-  - 'hitl'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: work-item:externalize-legacy-work-orchestration
+title: Externalize legacy Git and Sandcastle Work orchestration
+summary: Move current task-specific Git, worktree, SQLite runtime, and Sandcastle assumptions behind an external integration boundary while preserving explicit compatibility.
+type: work-item
+subtype: feature
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
 links:
   reference:
     - '[[../docs/architecture/decisions/adr-006-task-command-surface-work-item-canonical-model]]'
     - '[[../docs/architecture/decisions/adr-007-local-runtime-authority-git-sqlite]]'
     - '[[../docs/architecture/decisions/adr-015-integration-independent-work-execution-principles]]'
+  evidence:
+    - '[[record-20261204-051544-externalize-legacy-work-orchestration]]'
+tags:
+  - architecture
+  - migration
+  - integration
+  - work-management
+  - hitl
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal

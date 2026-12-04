@@ -1,24 +1,26 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'work-item:work-package-store-contract'
-title: 'Define the Work package store and mutation contract'
-summary: 'Define the storage-agnostic Work package seam, default local Markdown behavior, capability reporting, and migration requirements for canonical Work Item authority.'
-subtype: 'spike'
-priority: 'high'
-tags:
-  - 'architecture'
-  - 'work-management'
-  - 'storage'
-  - 'hitl'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: work-item:work-package-store-contract
+title: Define the Work package store and mutation contract
+summary: Define the storage-agnostic Work package seam, default local Markdown behavior, capability reporting, and migration requirements for canonical Work Item authority.
+type: work-item
+subtype: spike
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
 links:
   reference:
     - '[[../docs/architecture/decisions/adr-009-storage-and-format-seams]]'
     - '[[../docs/architecture/decisions/adr-015-integration-independent-work-execution-principles]]'
+  evidence:
+    - '[[record-20261204-051545-work-package-store-contract]]'
+tags:
+  - architecture
+  - work-management
+  - storage
+  - hitl
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal
