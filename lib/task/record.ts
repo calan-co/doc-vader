@@ -491,6 +491,7 @@ export async function recordTaskEvidence(options: {
     rootDir,
     ...recordOptions,
     ...(scope ? {
+      exclusiveFilePath: path.resolve(rootDir, scope.outputs[1]),
       subjects: recordOptions.subjects?.map(subject => subject === `claim:${options.claimId}`
         ? `claim-sha256:${createHash('sha256').update(options.claimId).digest('hex')}` : subject),
       notes: [...(recordOptions.notes ?? []), `Verified PR scope: ${JSON.stringify(scope)}`],

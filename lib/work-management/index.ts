@@ -111,6 +111,8 @@ export interface RecordCommitOptions {
 
 export interface CreateRecordOptions {
   rootDir?: string;
+  /** Claim-backed ordinary evidence must be created at this audited, vacant path. */
+  exclusiveFilePath?: string;
   consumerConfig?: string;
   id?: string;
   summary: string;
@@ -972,8 +974,17 @@ async function createRecordInternal(
   }
 
   const body = buildRecordBody({ ...options, id: recordId, supportingRefs });
+  if (options.exclusiveFilePath !== undefined && filePath !== options.exclusiveFilePath) {
+    throw new Error('Record destination differs from the audited output');
+  }
   if (!options.dryRun) {
-    await writeMarkdown(filePath, frontmatter, body);
+    if (options.exclusiveFilePath !== undefined) {
+      await fs.mkdir(recordsRoot, { recursive: true });
+      if (await fs.realpath(recordsRoot) !== recordsRoot) throw new Error('Unexpected Record parent');
+      await fs.writeFile(filePath, stringifyMarkdown(frontmatter, body), {flag:'wx'});
+    } else {
+      await writeMarkdown(filePath, frontmatter, body);
+    }
   }
 
   return {

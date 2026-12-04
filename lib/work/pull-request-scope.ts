@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { parseDocumentFrontmatter } from './projection.js';
+import { DEFAULT_WORKSPACE_DIRS, parseDocumentFrontmatter } from './projection.js';
+import { matchesItemIdentity } from './canonical-item.js';
+import { canonicalizeWorkItemScopeRef } from './scope-ref.js';
 import { TaskCommandError } from '../task/errors.js';
 import { openRuntimeSqliteStore, type RuntimeClaimRecord } from '../runtime/sqlite-store.js';
 
@@ -12,14 +14,50 @@ export interface PullRequestScope {
 }
 function fail(message: string): never { throw new TaskCommandError('WORK_PR_SCOPE_INVALID', message); }
 
+function readPinnedObject(root: string, ...args: string[]): Buffer {
+  return execFileSync('git', ['--no-replace-objects', ...args], {
+    cwd: root, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000,
+  });
+}
+
 // An absent entry is distinct from a tree, symlink or gitlink at that path.
 export function pinnedBlob(root: string, head: string, relative: string): Buffer | undefined {
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: ['ignore','pipe','pipe'] });
-  const entry = git('--literal-pathspecs','ls-tree','-z',head,'--',relative).toString();
+  const entry = readPinnedObject(root,'--literal-pathspecs','ls-tree','-z',head,'--',relative).toString();
   if (!entry) return undefined;
   const blob = /^(?:100644|100755) blob ([0-9a-f]{40})\t/.exec(entry);
   if (!blob || entry !== `${blob[0]}${relative}\0`) fail('Expected a regular pinned blob');
-  return git('cat-file','blob',blob[1]);
+  return readPinnedObject(root,'cat-file','blob',blob[1]);
+}
+
+// Inventory the published namespace, including documents inherited from the base.
+// These paths prove identity; they are not claim inputs or receipt fields.
+function verifyPinnedTargets(root: string, head: string, selected: string, taskId: string, record?: string) {
+  const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const id = canonicalizeWorkItemScopeRef(taskId);
+  let matches = 0;
+  try {
+    const listing = readPinnedObject(root, 'ls-tree', '-r', '-t', '-z', head, '--', ...DEFAULT_WORKSPACE_DIRS);
+    const entries = utf8.decode(listing).split('\0');
+    if (entries.pop() !== '') fail('Incomplete pinned listing');
+    for (const entry of entries) {
+      const match = /^(\d{6}) (blob|tree|commit) ([0-9a-f]{40})\t([\s\S]+)$/.exec(entry);
+      if (!match) fail('Malformed pinned tree entry');
+      const [, mode, , oid, file] = match;
+      if (file === record || (record?.startsWith(file + '/') && mode !== '040000')) fail('Unsafe or occupied pinned Record output');
+      if (DEFAULT_WORKSPACE_DIRS.includes(file) && mode !== '040000') fail('Expected pinned workspace directory');
+      if (!['100644', '100755'].includes(mode) || !file.toLowerCase().endsWith('.md')) continue;
+      if (file.startsWith('backlog/audit/') || file.split('/').some(part => part.startsWith('.'))) continue;
+      const bytes = readPinnedObject(root, 'cat-file', 'blob', oid);
+      const { data } = parseDocumentFrontmatter(utf8.decode(bytes));
+      if (!matchesItemIdentity(data.id, id)) continue;
+      if (file !== selected || data.type !== 'work-item' || data.lifecycle === 'archived') fail('Unexpected pinned Work Item candidate');
+      matches++;
+    }
+  } catch (error) {
+    if (error instanceof TaskCommandError) throw error;
+    fail('Could not inventory the pinned tree');
+  }
+  if (matches !== 1) fail('Expected one selected Work Item in the pinned tree');
 }
 
 export function matchingPinnedBlob(root: string, head: string, relative: string): Buffer | undefined {
@@ -84,10 +122,16 @@ export function auditPullRequestScope(options: {
   const outputs = [options.workItem,...(options.newRecord ? [options.newRecord] : [])].map((file,i) => {
     const abs = path.resolve(root,file), rel = path.relative(root,abs).split(path.sep).join('/');
     if (!(i === 0 ? /^backlog\/[^./\\][^/\\]*\.md$/ : /^backlog\/records\/record-[\w-]+\.md$/).test(rel)) fail('Output outside canonical Work Item/Record namespace');
-    const parent = path.dirname(abs);
-    if (i === 0 ? realpathSync(abs) !== abs : realpathSync(path.join(root,'backlog')) !== path.join(root,'backlog') || (lstatSync(parent,{throwIfNoEntry:false}) && realpathSync(parent) !== parent) || lstatSync(abs,{throwIfNoEntry:false})) fail('Unsafe, noncanonical or occupied output');
+    if (i === 0) {
+      if (realpathSync(abs) !== abs) fail('Unsafe Work Item output');
+    } else {
+      // The selected regular Work Item already establishes its real backlog parent.
+      const parent = lstatSync(path.dirname(abs), { throwIfNoEntry: false });
+      if ((parent && !parent.isDirectory()) || lstatSync(abs, { throwIfNoEntry: false })) fail('Unsafe or occupied Record output');
+    }
     return rel;
   });
+  verifyPinnedTargets(root, m.head.sha, relative, taskId, outputs[1]);
   const fields = {pr,prId:m.id,repoId:m.base.repo.id,source:m.head.ref,head:m.head.sha,target:m.base.ref,base:m.base.sha,inputs,outputs};
   const receipt = {...fields,digest:createHash('sha256').update(JSON.stringify(fields)).digest('hex')};
   if (expected && receipt.digest !== expected.digest) fail('Pinned PR identity or scope changed');

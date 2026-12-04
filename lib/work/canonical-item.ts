@@ -4,6 +4,11 @@ import { TaskCommandError } from '../task/errors.js';
 import { collectMarkdownFiles, DEFAULT_WORKSPACE_DIRS, parseDocumentFrontmatter, projectedDocumentIdentity } from './projection.js';
 import { canonicalizeWorkItemScopeRef } from './scope-ref.js';
 
+// Count aliases even on mistyped documents; never choose a winner among collisions.
+export function matchesItemIdentity(documentId: unknown, normalizedId: string) {
+  return projectedDocumentIdentity({ type: 'work-item', id: documentId })?.nodeId === normalizedId;
+}
+
 export async function resolveCanonicalItem(root: string, workId: string) {
   root = await realpath(root);
   const id = canonicalizeWorkItemScopeRef(workId);
@@ -17,8 +22,7 @@ export async function resolveCanonicalItem(root: string, workId: string) {
     for (const file of await collectMarkdownFiles(dir)) {
       if (file.startsWith(path.join(root, 'backlog', 'audit') + path.sep)) continue;
       const { data } = parseDocumentFrontmatter(await readFile(file, 'utf8'));
-      // Count aliases even on mistyped documents; never choose a winner among collisions.
-      if (projectedDocumentIdentity({ type: 'work-item', id: data.id })?.nodeId !== id) continue;
+      if (!matchesItemIdentity(data.id, id)) continue;
       matches.push(file);
       if (data.type === 'work-item' && data.lifecycle !== 'archived' && path.dirname(file) === path.join(root, 'backlog')) canonical = file;
     }

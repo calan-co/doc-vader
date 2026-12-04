@@ -34,12 +34,22 @@ function project(pr?: string, fault = '') {
     mkdirSync(path.join(root,'published-evidence'));
     writeFileSync(path.join(root,'published-evidence/record-ci.md'),evidence); git('add','published-evidence');
   }
-  if (fault === 'base-complete') {
+  const inherited = 'docs/legacy/other.MD';
+  if (fault.startsWith('omitted-alias')) {
+    mkdirSync(path.join(root,'docs/legacy'),{recursive:true});
+    writeFileSync(path.join(root,inherited),'---\nid: work-item:123\ntype: record\n---\n'); git('add',inherited);
+  }
+  if (fault === 'omitted-parent') {
+    mkdirSync(path.join(root,'backlog')); writeFileSync(path.join(root,'backlog/records'),'Not a directory\n'); git('add','backlog/records');
+  }
+  if (fault === 'base-complete' || fault === 'omitted-record') {
     mkdirSync(path.join(root,'backlog/records'),{recursive:true});
     writeFileSync(path.join(root,record),evidence); git('add',record);
   }
   git('add','.gitignore'); git('commit','-m','base');
-  git('switch','-c','feature/123'); mkdirSync(path.join(root,'backlog/records'),{recursive:true});
+  git('switch','-c','feature/123');
+  if (fault === 'omitted-parent') git('sparse-checkout','set','--no-cone','/*','!/backlog/records');
+  mkdirSync(path.join(root,fault === 'omitted-parent' ? 'backlog' : 'backlog/records'),{recursive:true});
   writeFileSync(path.join(root,wi),'---\nid: wi-123\ntitle: Example\ntype: work-item\nsubtype: task\npriority: medium\nlifecycle: active\nstatus: ready\nstatus_reason: auto\ntags: [afk]\n---\n\nExample\n');
   if (pr) writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('tags: [afk]',`tags: [afk]\nlinks:\n  pull_requests: ['${pr}']`));
   if (fault.endsWith('complete')) {
@@ -63,6 +73,8 @@ function project(pr?: string, fault = '') {
     writeFileSync(path.join(root,'feature.txt'),'Fixture change\n'); git('add','feature.txt');
   } else git('add',wi);
   git('commit','-m','feature');
+  if (fault.startsWith('omitted-alias')) git('sparse-checkout','set','--no-cone','/*',`!/${inherited}`);
+  if (fault === 'omitted-record') git('sparse-checkout','set','--no-cone','/*',`!/${record}`);
   const repo = { id: 19, full_name: 'example/repo' }, url = 'https://github.com/example/repo/pull/91';
   const meta = {id:77,number:91,state:'open',html_url:url,head:{ref:'feature/123',sha:git('rev-parse','HEAD'),repo},base:{ref:'staging',sha:git('rev-parse','staging'),repo}};
   const remote = path.join(root,'.git','fixture.git'); git('clone','--bare',root,remote);
@@ -75,7 +87,14 @@ function project(pr?: string, fault = '') {
       if(${JSON.stringify(fault)}.startsWith('retarget') && calls>1) meta.base.ref='main';
       return JSON.stringify(meta);
     } if(bin==='git' && (args.includes('fetch') || args.includes('ls-remote'))) args=args.map(a=>a==='origin'?${JSON.stringify(remote)}:a);
-    return exec(bin,args,opts); };require('node:module').syncBuiltinESMExports();`);
+    const result=exec(bin,args,opts);
+    // Schedule a competing publication (or a config refresh) after the final clean check.
+    if(calls===2 && bin==='git' && args.includes('--ignore-submodules=none')) {
+      const fs=require('node:fs');
+      if(${JSON.stringify(fault)}==='contention') fs.writeFileSync(${JSON.stringify(path.join(root,record))}, 'winning evidence', {flag:'wx'});
+      if(${JSON.stringify(fault)}==='record-root-change') fs.writeFileSync('.doc-vader/backlog-consumer.json', JSON.stringify({roots:{records:'elsewhere'}}));
+    }
+    return result; };require('node:module').syncBuiltinESMExports();`);
   const claim = run('work','claim','wi-123','--json'); expect(claim.status,claim.stderr).toBe(0);
   const token = JSON.parse(claim.stdout).claimToken;
   const locks = run('lock','create','--claim',token,wi,record,...(fault === 'local-wi' ? ['feature.txt'] : []),...(collision ? ['backlog/001-other.md'] : []),'--json'); expect(locks.status,locks.stderr).toBe(0);
@@ -94,6 +113,25 @@ it('requires the existing Work Item, but not the new Record, in the pinned head'
   const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
   expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('WORK_PR_SCOPE_INVALID');
   expect(readFileSync(path.join(root,wi))).toEqual(before); expect(existsSync(path.join(root,record))).toBe(false);
+});
+it.each(['omitted-record','omitted-parent'])('refuses a new Record over a pinned entry: %s', {timeout:30_000}, fault => {
+  const {root,run,token,git}=project('https://github.com/example/repo/pull/91',fault);
+  expect(existsSync(path.join(root,record))).toBe(false);
+  expect(git('status','--porcelain')).toBe('');
+  const before=readFileSync(path.join(root,wi));
+  const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('WORK_PR_SCOPE_INVALID');
+  expect(readFileSync(path.join(root,wi))).toEqual(before); expect(existsSync(path.join(root,record))).toBe(false);
+});
+it.each(['contention','record-root-change'])('does not replace or redirect the audited Record: %s', {timeout:30_000}, fault => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  const before=readFileSync(path.join(root,wi));
+  const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(1);
+  expect(readFileSync(path.join(root,wi))).toEqual(before);
+  if (fault === 'contention') expect(readFileSync(path.join(root,record),'utf8')).toBe('winning evidence');
+  else expect(existsSync(path.join(root,record))).toBe(false);
+  expect(existsSync(path.join(root,'elsewhere/record-ci.md'))).toBe(false);
 });
 it('uses Git three-dot paths as inputs and separately locks generated record and WI outputs', {timeout:30_000}, () => {
   const {root,git,run,token}=project('https://github.com/example/repo/pull/91');
@@ -117,6 +155,19 @@ it.each(['duplicate','non-wi'])('rejects %s identity before creating or linking 
   expect(result.status,result.stderr).toBe(1);
   expect(files.map(name => readFileSync(name))).toEqual(before);
   expect(existsSync(path.join(root,record))).toBe(false);
+});
+it.each(['complete dry-run','complete write','set','record'])('rejects an inherited identity omitted from the checkout: %s', {timeout:30_000}, command => {
+  const {root,run,git,token} = project('https://github.com/example/repo/pull/91',command === 'record' ? 'omitted-alias' : 'omitted-alias-complete');
+  const before = readFileSync(path.join(root,wi));
+  expect(existsSync(path.join(root,'docs/legacy/other.MD'))).toBe(false);
+  expect(git('status','--porcelain')).toBe('');
+  const result = command === 'record' ? run('work','record','--type','test-result','--payload','-','--claim',token,'--json') :
+    command === 'set' ? run('work','set','wi-123','--status','completed','--reason','completed','--claim',token) :
+    run('work','complete','wi-123','--claim',token,'--json',...(command === 'complete dry-run' ? ['--dry-run'] : []));
+  expect(result.status,result.stderr).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PR_SCOPE_INVALID');
+  expect(readFileSync(path.join(root,wi))).toEqual(before);
+  expect(git('status','--porcelain')).toBe('');
 });
 it('commits the pinned input/output scope with a completed transition', { timeout: 30_000 }, () => {
   const {root,run,token}=project('https://github.com/example/repo/pull/91','complete');
