@@ -7,6 +7,7 @@ import {
   normalize,
   relative,
   resolve,
+  sep,
 } from "node:path";
 import { spawnSync } from "node:child_process";
 import yaml from "js-yaml";
@@ -611,6 +612,35 @@ export function selectedSchemaRegistry(workspaceRoot: string, refs: string[]) {
     },
     errorsText: ajv.errorsText.bind(ajv),
   };
+}
+
+/** Compile claim-backed completion policy without parsing any workspace file by path. */
+export function compilePinnedTransitionProfile(workspaceRoot: string, pinned: ReadonlyMap<string, Buffer>) {
+  const workspaceSchemas = join(workspaceRoot, 'schemas');
+  assertSchemaDirectoryIfPresent(workspaceSchemas);
+  const workspaceDir = join(workspaceSchemas, 'work-management');
+  const files = collectSchemaFilesWithWorkspaceOverrides(workspaceDir, WORK_MANAGEMENT_SCHEMA_DIR);
+  const documents = new Map<string, Record<string, unknown>>();
+  const seen = new Set<string>();
+  for (const file of files) {
+    const workspace = file.startsWith(workspaceDir + sep);
+    const name = toPosixPath(relative(workspace ? workspaceDir : WORK_MANAGEMENT_SCHEMA_DIR, file));
+    const key = `schemas/work-management/${name}`;
+    if (workspace) {
+      const bytes = pinned.get(key);
+      if (!bytes) throw new Error(`Workspace policy input is not pinned: ${key}`);
+      seen.add(key);
+      documents.set(name, JSON.parse(bytes.toString('utf8')));
+    } else {
+      if (!file.startsWith(WORK_MANAGEMENT_SCHEMA_DIR + sep) || pinned.has(key)) throw new Error(`Not a bundled policy fallback: ${key}`);
+      documents.set(name, parseJsonFile(file));
+    }
+  }
+  if (seen.size !== pinned.size) throw new Error('Workspace policy inventory differs from the pinned head');
+  const profile = documents.get('workflows/default/transition-profile.json');
+  const shape = documents.get('support/transition-profile.schema.json');
+  if (!profile || !shape) throw new Error('Missing transition profile or shape schema');
+  return compileTransitionProfile(profile, shape, [...documents.values()]);
 }
 
 /**

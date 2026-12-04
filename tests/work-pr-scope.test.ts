@@ -7,6 +7,9 @@ import { afterEach, expect, it } from 'vitest';
 const cli = path.resolve('dist/cli/doc-vader.js');
 const roots: string[] = [];
 const wi = 'backlog/123-test.md', record = 'backlog/records/record-ci.md';
+const profilePath = 'schemas/work-management/workflows/default/transition-profile.json';
+const shapePath = 'schemas/work-management/support/transition-profile.schema.json';
+const defsPath = path.join(path.dirname(profilePath),'status-definitions.json');
 const payload = { id: 'record:ci', summary: 'Test results', observation: 'Tests passed' };
 function project(pr?: string, fault = '') {
   const root = mkdtempSync(path.join(tmpdir(), 'pr-scope-')); roots.push(root);
@@ -35,14 +38,14 @@ function project(pr?: string, fault = '') {
     writeFileSync(path.join(root,'published-evidence/record-ci.md'),evidence); git('add','published-evidence');
   }
   if (fault === 'wrong-category-complete' || fault.startsWith('priority-')) {
-    const profilePath = 'schemas/work-management/workflows/default/transition-profile.json';
     const profile = JSON.parse(readFileSync(profilePath,'utf8'));
     mkdirSync(path.join(root,path.dirname(profilePath)),{recursive:true});
     if (fault === 'wrong-category-complete') {
       profile.transitions.rules.push({id:'ready-completed-override',edgeCategory:'execution',decision:'allow',
         from:{status:'ready',reason:'auto'},to:{status:'completed',reason:'completed'}});
     } else {
-      const defsPath = path.join(path.dirname(profilePath),'status-definitions.json');
+      mkdirSync(path.join(root,path.dirname(shapePath)),{recursive:true});
+      writeFileSync(path.join(root,shapePath),readFileSync(shapePath)); git('add',shapePath);
       const defs = JSON.parse(readFileSync(defsPath,'utf8'));
       defs.$defs.priority = {type:'string',enum:['low','medium','high']};
       writeFileSync(path.join(root,defsPath),JSON.stringify(defs)); git('add',defsPath);
@@ -275,11 +278,35 @@ it.each(['config-local-complete','config-symlink-complete','config-pinned-comple
   }
   expect(readFileSync(path.join(root,wi))).toEqual(before);
 });
+it.each([
+  ['omitted', profilePath], ['mismatched', profilePath], ['workspace-only', profilePath],
+  ['mismatched', defsPath], ['omitted', shapePath], ['workspace-only', 'schemas/work-management/..extra.json'],
+])('requires matching policy inputs: %s %s', {timeout:30_000}, (fault, file) => {
+  const fixture = fault === 'workspace-only' ? 'complete' : file === profilePath ? 'wrong-category-complete' : 'priority-terminal-complete';
+  const {root,run,git,token} = project('https://github.com/example/repo/pull/91',fixture);
+  if (fault === 'omitted') git('sparse-checkout','set','--no-cone','/*',`!/${file}`);
+  else if (fault === 'workspace-only') {
+    writeFileSync(path.join(root,'.git/info/exclude'),`${file}\n`);
+    mkdirSync(path.join(root,path.dirname(file)),{recursive:true});
+    writeFileSync(path.join(root,file),file === profilePath ? readFileSync(file) : '{"$id":"/extra"}');
+  } else {
+    git('update-index','--skip-worktree',file);
+    writeFileSync(path.join(root,file),file === profilePath ? readFileSync(profilePath) : readFileSync(path.join(root,file),'utf8')+'\n');
+  }
+  expect(git('status','--porcelain')).toBe('');
+  const before = readFileSync(path.join(root,wi));
+  for (const extra of [['--dry-run'],[]]) {
+    const result = run('work','complete','wi-123','--claim',token,'--json',...extra);
+    expect(result.status,result.stderr).toBe(1); expect(result.stdout).toBe('');
+    expect(JSON.parse(result.stderr).error.code).toBe(fault === 'workspace-only' ? 'TASK_TRANSITION_INVALID_TARGET' : 'WORK_PR_SCOPE_INVALID');
+    expect(readFileSync(path.join(root,wi))).toEqual(before); expect(git('status','--porcelain')).toBe('');
+  }
+});
 it.each(['dry-run','write'])('work complete rejects a winning nonterminal rule: %s', {timeout:30_000}, mode => {
   const {root,run,git,token}=project('https://github.com/example/repo/pull/91','wrong-category-complete');
   const before = readFileSync(path.join(root,wi));
   const result = run('work','complete','wi-123','--claim',token,'--json',...(mode === 'dry-run' ? ['--dry-run'] : []));
-  expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_DISALLOWED');
+  expect(result.status,result.stderr).toBe(1); expect(result.stdout).toBe(''); expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_DISALLOWED');
   expect(readFileSync(path.join(root,wi))).toEqual(before); expect(git('status','--porcelain')).toBe('');
 });
 it.each(['terminal','execution'])('selects the %s rule using source and proposed priority', {timeout:30_000}, category => {
@@ -290,7 +317,7 @@ it.each(['terminal','execution'])('selects the %s rule using source and proposed
     if (category === 'terminal') {
       expect(result.status,result.stderr).toBe(0); expect(JSON.parse(result.stdout).matchedRuleId).toBe('medium-completion');
     } else {
-      expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_DISALLOWED');
+      expect(result.status,result.stderr).toBe(1); expect(result.stdout).toBe(''); expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_DISALLOWED');
     }
     if (dry || category === 'execution') {
       expect(readFileSync(path.join(root,wi))).toEqual(before); expect(git('status','--porcelain')).toBe('');
@@ -304,7 +331,7 @@ it('work complete validates the same pinned scope, including on dry run', {timeo
   for (const dry of [true,false]) {
     const result = run(...args,...(dry ? ['--dry-run'] : []));
     expect(result.status,result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({prScope:{head:git('rev-parse','HEAD'),base:git('rev-parse','staging'),inputs:[wi,record],outputs:[wi]},workItem:{dryRun:dry,frontmatter:{status:'completed',actual:3,completed_date:'2026-10-24',links:{evidence:['[[record-ci]]']}}}});
+    expect(JSON.parse(result.stdout)).toMatchObject({matchedRuleId:'completed-from-ready',prScope:{head:git('rev-parse','HEAD'),base:git('rev-parse','staging'),inputs:[wi,record],outputs:[wi]},workItem:{dryRun:dry,frontmatter:{status:'completed',actual:3,completed_date:'2026-10-24',links:{evidence:['[[record-ci]]']}}}});
     if (dry) expect(readFileSync(path.join(root,wi))).toEqual(before);
     else expect(readFileSync(path.join(root,wi),'utf8')).toContain('status: completed');
   }

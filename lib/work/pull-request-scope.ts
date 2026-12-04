@@ -71,6 +71,28 @@ export function matchingPinnedBlob(root: string, head: string, relative: string)
   return bytes;
 }
 
+// Policy documents inherited from the base are not necessarily in the PR diff or checkout.
+// Inventory them from the audited tree; only these blob bytes can supply workspace policy.
+export function verifiedPolicyBlobs(root: string, head: string): Map<string, Buffer> {
+  const namespace = 'schemas/work-management';
+  const roots = readPinnedObject(root, 'ls-tree', '--name-only', '-z', head).toString().split('\0');
+  if (roots.some(name => name.toLowerCase() === 'schemas' && name !== 'schemas')) fail('Ambiguous schema root');
+  const listing = readPinnedObject(root, 'ls-tree', '-r', '-t', '-z', head, '--', 'schemas');
+  const documents = new Map<string, Buffer>();
+  for (const entry of new TextDecoder('utf-8', {fatal:true}).decode(listing).split('\0').filter(Boolean)) {
+    const tab = entry.indexOf('\t'), file = entry.slice(tab + 1), lower = file.toLowerCase();
+    if (lower !== 'schemas' && lower !== namespace && !lower.startsWith(namespace + '/')) continue;
+    if (file !== 'schemas' && file !== namespace && !file.startsWith(namespace + '/')) fail('Ambiguous policy namespace spelling');
+    if (entry.startsWith('040000 tree ') && !lower.endsWith('.json')) continue;
+    if (file === 'schemas' || file === namespace || !/^100(?:644|755) blob /.test(entry)) fail('Unsafe pinned policy path');
+    if (!lower.endsWith('.json')) continue;
+    const bytes = matchingPinnedBlob(root, head, file);
+    if (!bytes) fail('Missing pinned policy document');
+    documents.set(file, bytes);
+  }
+  return documents;
+}
+
 export function isActiveRuntimeTaskClaim(claim: RuntimeClaimRecord | undefined | null, taskId: string): boolean {
   return claim?.target_type === 'task' && claim.target_id === taskId && claim.state === 'active' && Date.parse(claim.expires_at) > Date.now();
 }

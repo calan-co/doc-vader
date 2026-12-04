@@ -8,9 +8,10 @@ import {
   loadConsumerConfig,
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
-import { evaluateTransition, loadSchemas } from "../work-management/frontmatter-lint.js";
+import { compilePinnedTransitionProfile, evaluateTransition } from "../work-management/frontmatter-lint.js";
+import { evaluateTransition as evaluatePinnedTransition } from '../work-management/state-transition-evaluator.js';
 import { resolveStateVector } from "../work-management/transition-profile.js";
-import { auditPullRequestScope, matchingPinnedBlob, pinnedBlob, type PullRequestScope } from '../work/pull-request-scope.js';
+import { auditPullRequestScope, matchingPinnedBlob, pinnedBlob, verifiedPolicyBlobs, type PullRequestScope } from '../work/pull-request-scope.js';
 import { getClaimStatus } from "./claims.js";
 import { TaskCommandError } from "./errors.js";
 import { resolveCanonicalItem } from '../work/canonical-item.js';
@@ -34,6 +35,7 @@ export interface TaskTransitionPayload {
 
 export interface TaskTransitionOptions {
   claimId: string;
+  completionVerb?: string;
   taskId?: string;
   status: string;
   expectedFromStatus?: string;
@@ -345,6 +347,7 @@ async function checkCompletedTransition(
 async function applyTaskTransition(options: {
   task: TaskModel | CompletionCandidate;
   claimId: string;
+  completionVerb?: string;
   rootDir: string;
   consumerConfig: string;
   status: string;
@@ -373,9 +376,20 @@ async function applyTaskTransition(options: {
       { expectedFromStatuses, currentStatus: fromStatus },
     );
   }
-  const toStatusReason =
-    options.statusReason?.trim() ?? defaultStatusReason(toStatus);
   const evidence = options.evidence?.map(normalizeEvidenceReference);
+  const prScope = 'document' in options.task
+    ? await checkCompletedTransition(options.rootDir, options.consumerConfig, options.task, options.claimId, evidence)
+    : undefined;
+  let profile;
+  if (prScope) {
+    const documents = verifiedPolicyBlobs(options.rootDir, prScope.head);
+    try { profile = compilePinnedTransitionProfile(options.rootDir, documents); }
+    catch (error) { throw new TaskCommandError('TASK_TRANSITION_INVALID_TARGET', (error as Error).message); }
+  }
+  const action = profile?.actions.find(entry => entry.verb === options.completionVerb && entry.status === 'completed');
+  if (options.completionVerb && !action) throw new TaskCommandError('TASK_TRANSITION_DISALLOWED', 'No such completion action in the pinned policy.');
+  if (action && !action.from.includes(fromStatus)) throw new TaskCommandError('TASK_TRANSITION_FROM_STATUS_MISMATCH', 'Source status does not match the pinned completion action.');
+  const toStatusReason = options.statusReason?.trim() ?? action?.reason ?? defaultStatusReason(toStatus);
   const transition = {
     rootDir: options.rootDir,
     consumerConfig: options.consumerConfig,
@@ -401,9 +415,8 @@ async function applyTaskTransition(options: {
   let evaluation: ReturnType<typeof evaluateTransition>;
   let terminalEdge = false;
   try {
-    if (proposed && 'document' in options.task) {
-      const { transitionProfile: profile } = loadSchemas(options.rootDir);
-      evaluation = evaluateTransition(resolveStateVector(profile, options.task.document.frontmatter), resolveStateVector(profile, proposed.frontmatter), profile.transitions);
+    if (profile && proposed && 'document' in options.task) {
+      evaluation = evaluatePinnedTransition(resolveStateVector(profile, options.task.document.frontmatter), resolveStateVector(profile, proposed.frontmatter), profile.transitions);
       terminalEdge = profile.transitions.rules.find(rule => rule.id === evaluation.matchedRuleId)?.edgeCategory === 'terminal';
     } else {
       evaluation = evaluateTransition(previous, current);
@@ -423,19 +436,9 @@ async function applyTaskTransition(options: {
     );
   }
 
-  let prScope: PullRequestScope | undefined;
-  let verifyBeforeWrite: ((file: string) => void) | undefined;
-  if ('document' in options.task) {
-    prScope = await checkCompletedTransition(
-      options.rootDir,
-      options.consumerConfig,
-      options.task,
-      options.claimId,
-      evidence,
-    );
-    const pinned = prScope;
-    verifyBeforeWrite = workItem => { auditPullRequestScope({ root: options.rootDir, taskId: options.task.id, claimId: options.claimId, workItem }, pinned); };
-  }
+  const verifyBeforeWrite = prScope ? (workItem: string) => {
+    auditPullRequestScope({ root: options.rootDir, taskId: options.task.id, claimId: options.claimId, workItem }, prScope);
+  } : undefined;
 
   const workItem = proposed
     ? await commitWorkItemTransition({ ...transition, verifyBeforeWrite }, proposed)
@@ -504,6 +507,7 @@ export async function transitionTask(
   const result = await applyTaskTransition({
     task,
     claimId: options.claimId,
+    completionVerb: options.completionVerb,
     rootDir,
     consumerConfig,
     status: options.status,

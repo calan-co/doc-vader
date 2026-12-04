@@ -1544,7 +1544,7 @@ workManagement
   });
 
 // --- DOMAIN: work items ---
-function registerWorkCommandSurface(surface: Command): void {
+function registerWorkCommandSurface(surface: Command, verb?: string): void {
   const graph = surface
     .command("graph")
     .description("Inspect the projected read-only Work graph");
@@ -2237,8 +2237,12 @@ function registerWorkCommandSurface(surface: Command): void {
       }
     });
 
-  const actionPolicy = inspectWorkActionPolicy();
-  for (const action of actionPolicy.actions) {
+  // Discover ordinary verbs for help/dispatch, but never bootstrap completion from
+  // checkout policy. Its verb, source statuses and reason come from the audited head.
+  const actions = verb === 'complete'
+    ? [{verb: 'complete', status: 'completed', from: [], reason: undefined}]
+    : inspectWorkActionPolicy().actions;
+  for (const action of actions) {
     surface
       .command(action.verb)
       .description(`Transition a work item to ${action.status} when the workflow policy permits it`)
@@ -2276,8 +2280,9 @@ function registerWorkCommandSurface(surface: Command): void {
             claimId: opts.claim,
             taskId,
             status: action.status,
-            expectedFromStatuses: action.from,
-            statusReason: opts.reason ?? action.reason,
+            ...(action.status === 'completed'
+              ? { completionVerb: action.verb, statusReason: opts.reason }
+              : { expectedFromStatuses: action.from, statusReason: opts.reason ?? action.reason }),
             actual,
             completedDate,
             evidence: opts.evidence,
@@ -2407,9 +2412,11 @@ const workCommand = program
   .description("Work Item command surface")
   .alias("wi")
   .alias("task");
-registerWorkCommandSurface(workCommand);
-registerCreateCommand(workCommand, "work-item");
-workCommand.command("set <work-id>")
+program.hook('preSubcommand', (parent, selected) => {
+  if (selected !== workCommand) return;
+  registerWorkCommandSurface(workCommand, parent.args[1]);
+  registerCreateCommand(workCommand, 'work-item');
+  workCommand.command("set <work-id>")
   .configureOutput({ outputError: (message, write) => write(JSON.stringify({ error: { code: 'WORK_SET_INVALID_ARGUMENT', message: message.trim() } }) + '\n') })
   .description("Commit and verify a profile-approved state transition with a same-item receipt")
   .requiredOption("--status <status>", "Target status")
@@ -2425,6 +2432,7 @@ workCommand.command("set <work-id>")
       ), true);
     }
   });
+});
 
 // --- DOMAIN: lock ---
 const lock = program.command("lock").description("Runtime file lock commands");
