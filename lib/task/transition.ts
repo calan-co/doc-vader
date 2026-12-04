@@ -3,7 +3,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   transitionWorkItem,
-  transitionWorkItemDocument,
+  prepareWorkItemTransition,
+  commitWorkItemTransition,
   loadConsumerConfig,
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
@@ -374,6 +375,20 @@ async function applyTaskTransition(options: {
   }
   const toStatusReason =
     options.statusReason?.trim() ?? defaultStatusReason(toStatus);
+  const evidence = options.evidence?.map(normalizeEvidenceReference);
+  const transition = {
+    rootDir: options.rootDir,
+    consumerConfig: options.consumerConfig,
+    id: options.task.id,
+    status: toStatus,
+    statusReason: toStatusReason,
+    actual: options.actual,
+    assignee: options.assignee,
+    completedDate: options.completedDate,
+    evidence,
+    dryRun: options.dryRun,
+  };
+  const proposed = 'document' in options.task ? prepareWorkItemTransition(transition, options.task.document) : undefined;
   const previous = {
     status: fromStatus,
     status_reason:
@@ -386,9 +401,9 @@ async function applyTaskTransition(options: {
   let evaluation: ReturnType<typeof evaluateTransition>;
   let terminalEdge = false;
   try {
-    if (toStatus === 'completed') {
+    if (proposed && 'document' in options.task) {
       const { transitionProfile: profile } = loadSchemas(options.rootDir);
-      evaluation = evaluateTransition(resolveStateVector(profile, previous), resolveStateVector(profile, current), profile.transitions);
+      evaluation = evaluateTransition(resolveStateVector(profile, options.task.document.frontmatter), resolveStateVector(profile, proposed.frontmatter), profile.transitions);
       terminalEdge = profile.transitions.rules.find(rule => rule.id === evaluation.matchedRuleId)?.edgeCategory === 'terminal';
     } else {
       evaluation = evaluateTransition(previous, current);
@@ -410,7 +425,6 @@ async function applyTaskTransition(options: {
 
   let prScope: PullRequestScope | undefined;
   let verifyBeforeWrite: ((file: string) => void) | undefined;
-  const evidence = options.evidence?.map(normalizeEvidenceReference);
   if ('document' in options.task) {
     prScope = await checkCompletedTransition(
       options.rootDir,
@@ -423,21 +437,8 @@ async function applyTaskTransition(options: {
     verifyBeforeWrite = workItem => { auditPullRequestScope({ root: options.rootDir, taskId: options.task.id, claimId: options.claimId, workItem }, pinned); };
   }
 
-  const transition = {
-    rootDir: options.rootDir,
-    consumerConfig: options.consumerConfig,
-    id: options.task.id,
-    status: toStatus,
-    statusReason: toStatusReason,
-    actual: options.actual,
-    assignee: options.assignee,
-    completedDate: options.completedDate,
-    evidence,
-    verifyBeforeWrite,
-    dryRun: options.dryRun,
-  };
-  const workItem = 'document' in options.task
-    ? await transitionWorkItemDocument(transition, options.task.document)
+  const workItem = proposed
+    ? await commitWorkItemTransition({ ...transition, verifyBeforeWrite }, proposed)
     : await transitionWorkItem(transition);
 
   return {

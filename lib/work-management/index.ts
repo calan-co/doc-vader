@@ -1015,7 +1015,14 @@ export async function transitionWorkItemDocument(
   options: TransitionWorkItemOptions,
   document: MarkdownDocument,
 ): Promise<TransitionWorkItemResult> {
-  const { filePath } = document;
+  return commitWorkItemTransition(options, prepareWorkItemTransition(options, document));
+}
+
+export function prepareWorkItemTransition(
+  options: TransitionWorkItemOptions,
+  original: MarkdownDocument,
+): MarkdownDocument {
+  const document = { ...original, frontmatter: structuredClone(original.frontmatter) };
   const status = normalizeStatus(options.status);
   assertNoUncheckedCompletionCriteria(document, status);
   const lifecycle = ["completed", "aborted"].includes(status)
@@ -1057,6 +1064,14 @@ export async function transitionWorkItemDocument(
       .slice(0, 10);
   }
 
+  return document;
+}
+
+export async function commitWorkItemTransition(
+  options: TransitionWorkItemOptions,
+  document: MarkdownDocument,
+): Promise<TransitionWorkItemResult> {
+  const { filePath } = document;
   if (!options.dryRun) {
     options.verifyBeforeWrite?.(filePath);
     await writeMarkdown(filePath, document.frontmatter, document.body);

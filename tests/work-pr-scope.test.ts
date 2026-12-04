@@ -34,13 +34,23 @@ function project(pr?: string, fault = '') {
     mkdirSync(path.join(root,'published-evidence'));
     writeFileSync(path.join(root,'published-evidence/record-ci.md'),evidence); git('add','published-evidence');
   }
-  if (fault === 'wrong-category-complete') {
+  if (fault === 'wrong-category-complete' || fault.startsWith('priority-')) {
     const profilePath = 'schemas/work-management/workflows/default/transition-profile.json';
     const profile = JSON.parse(readFileSync(profilePath,'utf8'));
-    // The ordinary terminal rule still matches, but a more specific execution rule wins.
-    profile.transitions.rules.push({id:'ready-completed-override',edgeCategory:'execution',decision:'allow',
-      from:{status:'ready',reason:'auto'},to:{status:'completed',reason:'completed'}});
     mkdirSync(path.join(root,path.dirname(profilePath)),{recursive:true});
+    if (fault === 'wrong-category-complete') {
+      profile.transitions.rules.push({id:'ready-completed-override',edgeCategory:'execution',decision:'allow',
+        from:{status:'ready',reason:'auto'},to:{status:'completed',reason:'completed'}});
+    } else {
+      const defsPath = path.join(path.dirname(profilePath),'status-definitions.json');
+      const defs = JSON.parse(readFileSync(defsPath,'utf8'));
+      defs.$defs.priority = {type:'string',enum:['low','medium','high']};
+      writeFileSync(path.join(root,defsPath),JSON.stringify(defs)); git('add',defsPath);
+      profile.sourceDimensions.priority = {path:'/priority',domain:'/work-management/workflows/default/status-definitions#/$defs/priority'};
+      profile.transitions.precedence.unshift('priority');
+      profile.transitions.rules.push({id:'medium-completion',edgeCategory:fault === 'priority-terminal-complete' ? 'terminal' : 'execution',decision:'allow',
+        from:{status:'ready',priority:'medium'},to:{status:'completed',priority:'medium'}});
+    }
     writeFileSync(path.join(root,profilePath),JSON.stringify(profile)); git('add',profilePath);
   }
   const inherited = 'docs/legacy/other.MD';
@@ -271,6 +281,21 @@ it.each(['dry-run','write'])('work complete rejects a winning nonterminal rule: 
   const result = run('work','complete','wi-123','--claim',token,'--json',...(mode === 'dry-run' ? ['--dry-run'] : []));
   expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_DISALLOWED');
   expect(readFileSync(path.join(root,wi))).toEqual(before); expect(git('status','--porcelain')).toBe('');
+});
+it.each(['terminal','execution'])('selects the %s rule using source and proposed priority', {timeout:30_000}, category => {
+  const {root,run,git,token}=project('https://github.com/example/repo/pull/91',`priority-${category}-complete`);
+  const before=readFileSync(path.join(root,wi));
+  for (const dry of [true,false]) {
+    const result=run('work','complete','wi-123','--claim',token,'--json',...(dry ? ['--dry-run'] : []));
+    if (category === 'terminal') {
+      expect(result.status,result.stderr).toBe(0); expect(JSON.parse(result.stdout).matchedRuleId).toBe('medium-completion');
+    } else {
+      expect(result.status,result.stderr).toBe(1); expect(JSON.parse(result.stderr).error.code).toBe('TASK_TRANSITION_DISALLOWED');
+    }
+    if (dry || category === 'execution') {
+      expect(readFileSync(path.join(root,wi))).toEqual(before); expect(git('status','--porcelain')).toBe('');
+    } else expect(readFileSync(path.join(root,wi),'utf8')).toContain('status: completed');
+  }
 });
 it('work complete validates the same pinned scope, including on dry run', {timeout:30_000}, () => {
   const {root,git,run,token}=project('https://github.com/example/repo/pull/91','complete');

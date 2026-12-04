@@ -50,6 +50,10 @@ pnpm run docs:lint
 pnpm run backlog:validate
 ```
 
+## Working in a claimed worktree
+
+Use the owning claim and hold locks on every output path when running a claim-backed command. For `dv work record`, lock both the new Record and the Work Item that will link to it. These locks serialize cooperating Doc-Vader writers; they are not filesystem locks. Wait for release before editing a locked file directly, formatting it, or running a checkout or rebase that could replace it.
+
 ## Documentation Standards
 
 ### Lifecycle and Status Usage Guidance
