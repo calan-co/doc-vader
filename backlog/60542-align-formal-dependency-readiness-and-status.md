@@ -1,0 +1,51 @@
+---
+type: 'work-item'
+$schema: 'schemas/work-management/frontmatter/work-item.json'
+$content_schema: 'schemas/work-management/content/work-item.json'
+lifecycle: 'draft'
+status: 'draft'
+status_reason: 'awaiting-approval'
+id: 'wi-60542'
+title: 'Align formal dependency readiness and status'
+subtype: 'bug'
+priority: 'high'
+tags:
+  - 'afk'
+  - 'bug'
+  - 'work-management'
+links:
+  pull_requests:
+    - 'https://github.com/calan-co/doc-vader/pull/138'
+  reference:
+    - '[[../docs/architecture/decisions/adr-008-work-item-governance-kernel]]'
+---
+
+## Goal
+
+Make dv work ready and dv work status agree on whether each authored formal dependency is satisfied, without treating an unresolved target as ready.
+
+## Background
+
+- Observed on staging: wi-60540 names completed wi-60539 both by frontmatter wikilink and by a body depends_on edge to `work-item:60539`. The ready selector excludes wi-60540 with dependency_state_unknown; status reports dependencies satisfied and runtime ready despite an unresolved formal graph diagnostic. This blocks normal selection.
+
+- To reproduce on affected staging with no conflicting runtime claim: compare `dv work ready --json` (wi-60540 exclusion) with `dv work status wi-60540 --json` (validation.dependenciesSatisfied, runtime.markdownReady and graph diagnostics). For controls use an isolated ready AFK item with a body-only typed dependency on a running or absent target.
+
+- Root cause: projection looks up the Markdown-wrapped typed endpoint as a document alias instead of canonical Work Item identity. Ready evaluates body and frontmatter dependency inputs, but the status model computes governance facts from frontmatter links alone.
+
+## Tasks
+
+- [ ] Verify the built CLI regression for completed, running and absent targets against the affected base and the repair.
+
+- [ ] Verify canonical endpoint resolution and shared dependency facts without losing authored relationship provenance or wikilink support.
+
+## Acceptance Criteria
+
+- [ ] Given an otherwise selectable AFK item and a completed target referenced by both typed body edge and path wikilink, ready includes the item with one known, satisfied dependency; status reports dependencies satisfied and runtime ready, retains both authored relationships and has no unresolved diagnostic.
+
+- [ ] With a body-only typed dependency on a running target, ready excludes with dependency_blocked and status reports dependencies unsatisfied and runtime not ready; the graph resolves the target.
+
+- [ ] With the target absent, ready excludes with dependency_state_unknown and status reports dependencies unsatisfied and runtime not ready; the formal unresolved-target diagnostic retains the original target. The persisted item status remains ready in all three controls.
+
+## Relationships
+
+- `targets`: `work-item:60368`
