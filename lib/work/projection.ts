@@ -249,6 +249,13 @@ function parseRelationships(body: string): Array<{
     .filter((entry) => entry.sourceKey.length > 0 && entry.target.length > 0);
 }
 
+export function authoredDependencyRefs(frontmatter: JsonObject, body: string): string[] {
+  return unique([
+    ...asLinkArray(getFrontmatterLinks(frontmatter).depends_on),
+    ...parseRelationships(body).filter(({ sourceKey }) => sourceKey === "depends_on").map(({ target }) => target),
+  ]);
+}
+
 function findMarkdownSection(body: string, heading: string): string | undefined {
   const escapedHeading = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const headingRegex = new RegExp(`^##\\s+${escapedHeading}\\s*$`, "gim");
@@ -1115,13 +1122,20 @@ function projectRelationshipEdges(options: {
   nodes: WorkGraphNode[];
 }): void {
   const links = getFrontmatterLinks(options.document.frontmatter);
-  const frontmatterDependsOn = asLinkArray(links.depends_on);
-  for (const target of frontmatterDependsOn) {
-    const resolved = resolveDocument(target, options.documents, options.aliases);
-    if (!resolved) {
-      continue;
+  function resolveTarget(target: string, type: WorkGraphEdgeType): WorkGraphNode | undefined {
+    const stripped = stripWikiLink(target);
+    if (type === "depends_on" && /^(?:wi|work-item):/i.test(stripped)) {
+      try {
+        return options.nodesById.get(canonicalizeWorkItemScopeRef(stripped));
+      } catch {
+        return undefined;
+      }
     }
-    const targetNode = createResolvedTargetNode(resolved, options.nodesById);
+    const resolved = resolveDocument(target, options.documents, options.aliases);
+    return resolved && createResolvedTargetNode(resolved, options.nodesById);
+  }
+  for (const target of asLinkArray(links.depends_on)) {
+    const targetNode = resolveTarget(target, "depends_on");
     if (!targetNode) {
       continue;
     }
@@ -1160,16 +1174,7 @@ function projectRelationshipEdges(options: {
       continue;
     }
 
-    const resolved = resolveDocument(
-      relationship.target,
-      options.documents,
-      options.aliases,
-    );
-    if (!resolved) {
-      continue;
-    }
-
-    const targetNode = createResolvedTargetNode(resolved, options.nodesById);
+    const targetNode = resolveTarget(relationship.target, mappedType);
     if (!targetNode) {
       continue;
     }

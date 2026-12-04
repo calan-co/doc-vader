@@ -6,10 +6,9 @@ import {
   loadTaskRuntimeReadiness,
   type TaskRuntimeReadiness,
 } from "./runtime.js";
-import {
-  evaluateWorkItemGovernance,
-  type WorkItemGovernanceDependency,
-} from "../work-management/kernel.js";
+import { evaluateWorkItemGovernance } from "../work-management/kernel.js";
+import { createDependencyReader } from "./dependencies.js";
+import type { WorkGraphProjection } from "../work/projection.js";
 
 type Frontmatter = Record<string, unknown>;
 
@@ -161,16 +160,6 @@ function asNumber(value: unknown): number | undefined {
     : undefined;
 }
 
-function stripWikiLink(value: string): string {
-  return value.replace(/^\[\[/, "").replace(/\]\]$/, "").trim();
-}
-
-function normalizeDependencyId(ref: string): string {
-  const stripped = stripWikiLink(ref);
-  const match = stripped.match(/^(\d+)/);
-  return match ? `wi-${match[1]}` : stripped;
-}
-
 function collectStringLinks(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
@@ -259,64 +248,10 @@ function assertValidTaskDocument(document: TaskDocument): void {
   }
 }
 
-function toDependency(
-  ref: string,
-  documents: TaskDocument[],
-  rootDir: string,
-): TaskDependency {
-  const id = normalizeDependencyId(ref);
-  const dependency = documents.find(
-    (document) =>
-      asString(document.frontmatter.id) === id ||
-      asString(document.frontmatter.id)?.replace(/^wi-/, "") ===
-        id.replace(/^wi-/, "") ||
-      path.basename(document.filePath, ".md") === stripWikiLink(ref),
-  );
-  const status = asString(dependency?.frontmatter.status);
-  const lifecycle = asString(dependency?.frontmatter.lifecycle);
-  return {
-    id,
-    ref,
-    ...(status ? { status } : {}),
-    ...(lifecycle ? { lifecycle } : {}),
-    ...(dependency
-      ? { filePath: toPosixPath(path.relative(rootDir, dependency.filePath)) }
-      : {}),
-    satisfied: status === "completed" || status === "closed" || lifecycle === "inactive",
-  };
-}
-
-function toGovernanceDependency(
-  ref: string,
-  documents: TaskDocument[],
-  rootDir: string,
-): WorkItemGovernanceDependency {
-  const id = normalizeDependencyId(ref);
-  const dependency = documents.find(
-    (document) =>
-      asString(document.frontmatter.id) === id ||
-      asString(document.frontmatter.id)?.replace(/^wi-/, "") ===
-        id.replace(/^wi-/, "") ||
-      path.basename(document.filePath, ".md") === stripWikiLink(ref),
-  );
-  const status = asString(dependency?.frontmatter.status);
-  const lifecycle = asString(dependency?.frontmatter.lifecycle);
-  return {
-    id,
-    ref,
-    ...(status ? { status } : {}),
-    ...(lifecycle ? { lifecycle } : {}),
-    ...(dependency
-      ? { filePath: toPosixPath(path.relative(rootDir, dependency.filePath)) }
-      : {}),
-    satisfied: status === "completed" || status === "closed" || lifecycle === "inactive",
-    stateKnown: Boolean(dependency && status),
-  };
-}
-
 export async function loadTaskModel(
   taskId: string,
   options: LoadTaskOptions = {},
+  projection?: WorkGraphProjection,
 ): Promise<TaskModel> {
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const backlogDir = options.backlogDir ?? "backlog";
@@ -342,12 +277,12 @@ export async function loadTaskModel(
     );
   }
 
-  return buildTaskModel(matches[0] as TaskDocument, documents, rootDir);
+  return buildTaskModel(matches[0] as TaskDocument, createDependencyReader(rootDir, backlogDir, projection), rootDir);
 }
 
 async function buildTaskModel(
   document: TaskDocument,
-  documents: TaskDocument[],
+  readDependencies: ReturnType<typeof createDependencyReader>,
   rootDir: string,
 ): Promise<TaskModel> {
   assertValidTaskDocument(document);
@@ -355,7 +290,7 @@ async function buildTaskModel(
   const frontmatter = document.frontmatter;
   const id = asString(frontmatter.id) ?? "";
   const links = getLinks(frontmatter);
-  const dependencyRefs = collectStringLinks(links.depends_on);
+  const dependencies = await readDependencies(frontmatter, document.body);
   const title = asString(frontmatter.title);
   const summary = asString(frontmatter.summary);
   const status = asString(frontmatter.status) ?? "";
@@ -378,9 +313,8 @@ async function buildTaskModel(
     ...(statusReason ? { statusReason } : {}),
     ...(completedDate ? { completedDate } : {}),
     links,
-    dependencies: dependencyRefs.map((ref) => toGovernanceDependency(ref, documents, rootDir)),
+    dependencies,
   });
-  const dependencies = dependencyRefs.map((ref) => toDependency(ref, documents, rootDir));
   const runtime = await loadTaskRuntimeReadiness({
     rootDir,
     taskId: id,
@@ -426,6 +360,7 @@ export async function listTaskModels(
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const backlogDir = options.backlogDir ?? "backlog";
   const documents = await readTaskDocuments(rootDir, backlogDir);
+  const readDependencies = createDependencyReader(rootDir, backlogDir);
   return Promise.all(
     documents
       .filter((document) => {
@@ -436,6 +371,6 @@ export async function listTaskModels(
           asString(document.frontmatter.status) !== "completed"
         );
       })
-      .map((document) => buildTaskModel(document, documents, rootDir)),
+      .map((document) => buildTaskModel(document, readDependencies, rootDir)),
   );
 }

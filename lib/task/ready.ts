@@ -32,12 +32,7 @@ import {
   resolveTaskAuthorityFromGitContext,
   type TaskAuthorityGitContext,
 } from "./authority.js";
-import {
-  projectWorkGraph,
-  type WorkGraphEdge,
-  type WorkGraphNode,
-  type WorkGraphProjection,
-} from "../work/projection.js";
+import { createDependencyReader } from "./dependencies.js";
 
 type Frontmatter = Record<string, unknown>;
 
@@ -147,6 +142,7 @@ interface ReadyDocument {
 interface ReadyAuthorityContext {
   git: TaskAuthorityGitContext;
   documentsByRoot: Map<string, Promise<ReadyDocument[]>>;
+  dependenciesByRoot: Map<string, ReturnType<typeof createDependencyReader>>;
   runtimeByRootAndTask: Map<string, Promise<Map<string, TaskRuntimeExecutionLog>>>;
   runtimeClaimSnapshotsByRoot: Map<string, Promise<Map<string, TaskRuntimeClaimSnapshot>>>;
 }
@@ -175,10 +171,6 @@ function isBacklogSubtree(
 interface TaskRuntimeClaimSnapshot {
   claim: RuntimeClaimRecord;
   scopeLocks: RuntimeScopeLockRecord[];
-}
-
-interface ReadyGraphContext {
-  dependenciesByTaskId: Map<string, ReadyTaskDependency[]>;
 }
 
 function toPosixPath(value: string): string {
@@ -321,498 +313,10 @@ function normalizeTags(tags: unknown): string[] {
   ].sort();
 }
 
-function collectStringLinks(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .filter((entry): entry is string => typeof entry === "string")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
-
 function getLinks(frontmatter: Frontmatter): Record<string, unknown> {
   return typeof frontmatter.links === "object" && frontmatter.links !== null
     ? (frontmatter.links as Record<string, unknown>)
     : {};
-}
-
-function findMarkdownSection(body: string, heading: string): string | undefined {
-  const escapedHeading = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const headingRegex = new RegExp(`^##\\s+${escapedHeading}\\s*$`, "gim");
-  const headingMatch = headingRegex.exec(body);
-  if (!headingMatch) {
-    return undefined;
-  }
-
-  const sectionStart = headingMatch.index + headingMatch[0].length;
-  const nextHeadingMatch = body.slice(sectionStart).match(/\n##\s+/);
-  const sectionEnd =
-    nextHeadingMatch && nextHeadingMatch.index !== undefined
-      ? sectionStart + nextHeadingMatch.index
-      : body.length;
-  return body.slice(sectionStart, sectionEnd);
-}
-
-function parseRelationshipDependencyRefs(body: string): string[] {
-  const section = findMarkdownSection(body, "Relationships");
-  if (!section) {
-    return [];
-  }
-
-  return section
-    .split(/\r?\n/)
-    .map((line) => line.match(/^\s*-\s*`([^`]+)`:\s*(.+)$/))
-    .filter((match): match is RegExpMatchArray => Boolean(match))
-    .map((match) => ({
-      relationship: (match[1] ?? "").trim().toLowerCase(),
-      target: (match[2] ?? "").trim(),
-    }))
-    .filter(
-      (entry) => entry.relationship === "depends_on" && entry.target.length > 0,
-    )
-    .map((entry) => unwrapInlineCode(entry.target));
-}
-
-function unwrapInlineCode(value: string): string {
-  const trimmed = value.trim();
-  const match = trimmed.match(/^(`+)([\s\S]*?)\1$/u);
-  return match ? (match[2] ?? "").trim() : trimmed;
-}
-
-function stripWikiLink(value: string): string {
-  const trimmed = unwrapInlineCode(value);
-  const withoutBrackets = trimmed.replace(/^\[\[/u, "").replace(/\]\]$/u, "");
-  return withoutBrackets.split("|", 1)[0]?.split("#", 1)[0]?.trim() ?? "";
-}
-
-function normalizeDependencyId(ref: string): string {
-  const stripped = stripWikiLink(ref);
-  const match = stripped.match(/^(?:wi-)?(\d+)/);
-  return match ? `wi-${match[1]}` : stripped;
-}
-
-function stripMarkdownExtension(value: string): string {
-  return value.replace(/\.md$/iu, "");
-}
-
-function normalizeReferenceToken(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function addReferenceToken(tokens: Set<string>, value: string): void {
-  tokens.add(normalizeReferenceToken(value));
-}
-
-function addPathReferenceTokens(tokens: Set<string>, filePath: string): void {
-  addReferenceToken(tokens, filePath);
-  const basename = path.posix.basename(filePath);
-  addReferenceToken(tokens, basename);
-  addReferenceToken(tokens, stripMarkdownExtension(basename));
-}
-
-function resolveReferencePath(
-  taskRelativePath: string,
-  referencePath: string,
-): string | undefined {
-  if (!referencePath.includes("/")) {
-    return undefined;
-  }
-
-  if (referencePath.startsWith("/")) {
-    return referencePath.replace(/^\/+/u, "");
-  }
-
-  return path.posix.normalize(
-    path.posix.join(path.posix.dirname(taskRelativePath), referencePath),
-  );
-}
-
-function dependencySatisfied(
-  status: string | undefined,
-  lifecycle: string | undefined,
-): boolean {
-  return (
-    status === "completed" ||
-    status === "closed" ||
-    lifecycle === "inactive"
-  );
-}
-
-function documentTaskId(document: ReadyDocument): string | undefined {
-  return document.frontmatter ? asString(document.frontmatter.id) : undefined;
-}
-
-function documentReferenceAliases(document: ReadyDocument): string[] {
-  const basename = path.basename(document.filePath, ".md");
-  const id = documentTaskId(document);
-  const numericPrefix = basename.match(/^(\d+)/)?.[1];
-  return [
-    ...(id ? [id, id.replace(/^wi-/, "")] : []),
-    basename,
-    ...(numericPrefix ? [numericPrefix] : []),
-  ];
-}
-
-function findDependencyDocument(
-  ref: string,
-  documents: ReadyDocument[],
-): ReadyDocument | undefined {
-  const stripped = stripWikiLink(ref);
-  const normalizedId = normalizeDependencyId(ref);
-  const numeric = normalizedId.replace(/^wi-/, "");
-  return documents.find((document) => {
-    const keys = documentReferenceAliases(document);
-    return (
-      keys.includes(stripped) ||
-      keys.includes(normalizedId) ||
-      keys.includes(numeric)
-    );
-  });
-}
-
-function toDependency(
-  ref: string,
-  documents: ReadyDocument[],
-): ReadyTaskDependency {
-  const dependency = findDependencyDocument(ref, documents);
-  const id = normalizeDependencyId(ref);
-  const status = dependency?.frontmatter
-    ? asString(dependency.frontmatter.status)
-    : undefined;
-  const lifecycle = dependency?.frontmatter
-    ? asString(dependency.frontmatter.lifecycle)
-    : undefined;
-  return {
-    id,
-    ref,
-    ...(status ? { status } : {}),
-    ...(lifecycle ? { lifecycle } : {}),
-    ...(dependency ? { filePath: dependency.relativePath } : {}),
-    satisfied: dependencySatisfied(status, lifecycle),
-    stateKnown: Boolean(dependency && !dependency.parseError && status),
-  };
-}
-
-function toGovernanceDependencyRecord(
-  dependency: ReadyTaskDependency,
-): WorkItemGovernanceDependency {
-  return {
-    id: dependency.id,
-    ref: dependency.ref,
-    ...(dependency.status ? { status: dependency.status } : {}),
-    ...(dependency.lifecycle ? { lifecycle: dependency.lifecycle } : {}),
-    ...(dependency.filePath ? { filePath: dependency.filePath } : {}),
-    satisfied: dependency.satisfied,
-    stateKnown: dependency.stateKnown,
-  };
-}
-
-function normalizeBacklogDir(backlogDir: string): string {
-  return toPosixPath(backlogDir).replace(/\/+$/u, "");
-}
-
-function backlogGraphPathPrefix(rootDir: string, backlogDir: string): string {
-  const relativeBacklogDir = toPosixPath(
-    path.relative(rootDir, path.resolve(rootDir, backlogDir)),
-  );
-  return relativeBacklogDir ? `${relativeBacklogDir}/` : "";
-}
-
-function isExcludedBacklogGraphNode(
-  node: WorkGraphNode,
-  backlogPathPrefix: string,
-): boolean {
-  const filePath = node.source.filePath;
-  const relativePath =
-    filePath && filePath.startsWith(backlogPathPrefix)
-      ? filePath.slice(backlogPathPrefix.length)
-      : undefined;
-  return Boolean(
-    node.type === "work-item" &&
-      relativePath &&
-      ["archive", "audit", "records"].some((directory) =>
-        isBacklogSubtree(
-          relativePath,
-          directory,
-          backlogPathPrefix.length === 0,
-        ),
-      ),
-  );
-}
-
-function isProjectedBacklogWorkItem(
-  node: WorkGraphNode,
-  backlogPathPrefix: string,
-): boolean {
-  const filePath = node.source.filePath;
-  return Boolean(
-    node.type === "work-item" &&
-      filePath?.startsWith(backlogPathPrefix) &&
-      !isExcludedBacklogGraphNode(node, backlogPathPrefix),
-  );
-}
-
-function normalizedDocumentReferenceAliases(document: ReadyDocument): string[] {
-  return documentReferenceAliases(document).map((entry) =>
-    normalizeReferenceToken(entry),
-  );
-}
-
-function referenceTokens(taskRelativePath: string, ref: string): Set<string> {
-  const stripped = stripWikiLink(ref);
-  const normalizedId = normalizeDependencyId(ref);
-  const tokens = new Set<string>();
-
-  addPathReferenceTokens(tokens, stripped);
-  addReferenceToken(tokens, normalizedId);
-  addReferenceToken(tokens, normalizedId.replace(/^wi-/u, ""));
-
-  const resolvedPath = resolveReferencePath(taskRelativePath, stripped);
-  if (resolvedPath) {
-    addPathReferenceTokens(tokens, resolvedPath);
-  }
-
-  return tokens;
-}
-
-function dependencyReferenceTokens(
-  dependency: ReadyTaskDependency,
-  dependencyDocument: ReadyDocument | undefined,
-): Set<string> {
-  const tokens = new Set<string>();
-
-  addReferenceToken(tokens, dependency.id);
-  addReferenceToken(tokens, dependency.id.replace(/^wi-/u, ""));
-
-  if (dependency.filePath) {
-    addPathReferenceTokens(tokens, dependency.filePath);
-  }
-
-  if (dependencyDocument) {
-    for (const alias of normalizedDocumentReferenceAliases(dependencyDocument)) {
-      tokens.add(alias);
-    }
-    addReferenceToken(tokens, dependencyDocument.relativePath);
-  }
-
-  return tokens;
-}
-
-function setsIntersect(
-  left: ReadonlySet<string>,
-  right: ReadonlySet<string>,
-): boolean {
-  for (const value of right) {
-    if (left.has(value)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function projectedNodeDependencyId(node: WorkGraphNode): string {
-  return typeof node.properties.frontmatterId === "string"
-    ? node.properties.frontmatterId
-    : node.id.replace(/^wi:/, "wi-");
-}
-
-function projectedNodeDependencyState(
-  node: WorkGraphNode,
-  dependencyDocument: ReadyDocument | undefined,
-): { status?: string; lifecycle?: string } {
-  const status = dependencyDocument?.frontmatter
-    ? asString(dependencyDocument.frontmatter.status)
-    : asString(node.properties.status);
-  const lifecycle = dependencyDocument?.frontmatter
-    ? asString(dependencyDocument.frontmatter.lifecycle)
-    : asString(node.properties.lifecycle);
-  return { ...(status ? { status } : {}), ...(lifecycle ? { lifecycle } : {}) };
-}
-
-function buildGraphReadyDependencies(options: {
-  document: ReadyDocument;
-  documentsById: Map<string, ReadyDocument>;
-  excludedNodeIds: ReadonlySet<string>;
-  nodeByFrontmatterId: Map<string, WorkGraphNode>;
-  projection: WorkGraphProjection;
-}): ReadyTaskDependency[] {
-  const id = documentTaskId(options.document);
-  if (!id) {
-    return [];
-  }
-
-  const sourceNode = options.nodeByFrontmatterId.get(id);
-  if (!sourceNode) {
-    return [];
-  }
-
-  const outgoingDependencyNodes = options.projection
-    .getOutgoingEdges(sourceNode.id)
-    .filter(
-      (edge): edge is WorkGraphEdge =>
-        edge.authority === "formal" && edge.type === "depends_on",
-    )
-    .map((edge) => options.projection.findNode(edge.to))
-    .filter((node): node is WorkGraphNode => Boolean(node && node.type === "work-item"));
-  const excludedDependencyTokens = outgoingDependencyNodes
-    .filter((node) => options.excludedNodeIds.has(node.id))
-    .map((node) =>
-      dependencyReferenceTokens(
-        {
-          id: projectedNodeDependencyId(node),
-          ref: `[[${projectedNodeDependencyId(node)}]]`,
-          filePath: node.source.filePath,
-          satisfied: false,
-          stateKnown: false,
-        },
-        options.documentsById.get(projectedNodeDependencyId(node)),
-      ),
-    );
-  const knownDependencies = outgoingDependencyNodes
-    .filter((node) => !options.excludedNodeIds.has(node.id))
-    .map((node) => {
-      const dependencyId = projectedNodeDependencyId(node);
-      const dependencyDocument = options.documentsById.get(dependencyId);
-      const { status, lifecycle } = projectedNodeDependencyState(
-        node,
-        dependencyDocument,
-      );
-      return {
-        id: dependencyId,
-        ref: `[[${dependencyId}]]`,
-        ...(status ? { status } : {}),
-        ...(lifecycle ? { lifecycle } : {}),
-        ...(dependencyDocument ? { filePath: dependencyDocument.relativePath } : {}),
-        satisfied: dependencySatisfied(status, lifecycle),
-        stateKnown: Boolean(status),
-      } satisfies ReadyTaskDependency;
-    });
-  const knownDependencyEntries = knownDependencies.map((dependency) => ({
-    dependency,
-    tokens: dependencyReferenceTokens(
-      dependency,
-      options.documentsById.get(dependency.id),
-    ),
-  }));
-
-  const authoredRefs = [
-    ...new Set([
-      ...collectStringLinks(getLinks(options.document.frontmatter ?? {}).depends_on),
-      ...parseRelationshipDependencyRefs(options.document.body ?? ""),
-    ]),
-  ];
-  if (authoredRefs.length === 0) {
-    return knownDependencies;
-  }
-
-  const orderedDependencies: ReadyTaskDependency[] = [];
-  const matchedDependencyIds = new Set<string>();
-  for (const ref of authoredRefs) {
-    const refTokens = referenceTokens(options.document.relativePath, ref);
-    if (excludedDependencyTokens.some((tokens) => setsIntersect(tokens, refTokens))) {
-      continue;
-    }
-    let matchedDependency: ReadyTaskDependency | undefined;
-    let matchesKnownDependency = false;
-
-    for (const entry of knownDependencyEntries) {
-      if (!setsIntersect(entry.tokens, refTokens)) {
-        continue;
-      }
-
-      matchesKnownDependency = true;
-      if (!matchedDependencyIds.has(entry.dependency.id)) {
-        matchedDependency = entry.dependency;
-        break;
-      }
-    }
-
-    if (matchedDependency) {
-      matchedDependencyIds.add(matchedDependency.id);
-      orderedDependencies.push({
-        ...matchedDependency,
-        ref,
-      });
-      continue;
-    }
-
-    if (matchesKnownDependency) {
-      continue;
-    }
-
-    orderedDependencies.push({
-      id: normalizeDependencyId(ref),
-      ref,
-      satisfied: false,
-      stateKnown: false,
-    });
-  }
-
-  for (const dependency of knownDependencies) {
-    if (!matchedDependencyIds.has(dependency.id)) {
-      orderedDependencies.push(dependency);
-    }
-  }
-
-  return orderedDependencies;
-}
-
-async function buildReadyGraphContext(options: {
-  rootDir: string;
-  backlogDir: string;
-  documents: ReadyDocument[];
-}): Promise<ReadyGraphContext> {
-  const backlogDir = normalizeBacklogDir(options.backlogDir);
-  const projection = await projectWorkGraph({
-    rootDir: options.rootDir,
-    workspaceDirs: [...new Set([backlogDir, "docs"])],
-  });
-  const documentsById = new Map(
-    options.documents
-      .map((document) => [documentTaskId(document), document] as const)
-      .filter((entry): entry is readonly [string, ReadyDocument] => Boolean(entry[0])),
-  );
-  const backlogPathPrefix = backlogGraphPathPrefix(options.rootDir, backlogDir);
-  const excludedNodeIds = new Set(
-    projection
-      .getNodesByType("work-item")
-      .filter((node) => isExcludedBacklogGraphNode(node, backlogPathPrefix))
-      .map((node) => node.id),
-  );
-  const nodeByFrontmatterId = new Map(
-    projection
-      .getNodesByType("work-item")
-      .filter((node) => isProjectedBacklogWorkItem(node, backlogPathPrefix))
-      .map((node) => [
-        typeof node.properties.frontmatterId === "string"
-          ? node.properties.frontmatterId
-          : undefined,
-        node,
-      ] as const)
-      .filter((entry): entry is readonly [string, WorkGraphNode] => Boolean(entry[0])),
-  );
-  const dependenciesByTaskId = new Map<string, ReadyTaskDependency[]>();
-  for (const [taskId] of nodeByFrontmatterId) {
-    const document = documentsById.get(taskId);
-    if (!document) {
-      continue;
-    }
-    dependenciesByTaskId.set(
-      taskId,
-      buildGraphReadyDependencies({
-        document,
-        documentsById,
-        excludedNodeIds,
-        nodeByFrontmatterId,
-        projection,
-      }),
-    );
-  }
-
-  return {
-    dependenciesByTaskId,
-  };
 }
 
 function reason(
@@ -1128,10 +632,9 @@ function toCandidate(
 async function evaluateDocument(
   rootDir: string,
   document: ReadyDocument,
-  documents: ReadyDocument[],
+  readDependencies: ReturnType<typeof createDependencyReader>,
   latestExecutionLog?: TaskRuntimeExecutionLog,
   runtimeClaimSnapshots?: Map<string, TaskRuntimeClaimSnapshot>,
-  projectedDependencies?: ReadyTaskDependency[],
 ): Promise<{ candidate?: ReadyTaskCandidate; exclusion?: ReadyTaskExclusion }> {
   if (document.parseError) {
     return {
@@ -1159,8 +662,7 @@ async function evaluateDocument(
   const lifecycle = asString(frontmatter.lifecycle);
   const tags = normalizeTags(frontmatter.tags);
   const links = getLinks(frontmatter);
-  const dependencies = projectedDependencies
-    ?? collectStringLinks(links.depends_on).map((ref) => toDependency(ref, documents));
+  const dependencies = await readDependencies(frontmatter, document.body ?? "");
   const governance = evaluateWorkItemGovernance({
     id: id ?? "",
     ...(title ? { title } : {}),
@@ -1169,7 +671,7 @@ async function evaluateDocument(
     tags,
     archived: document.archived || lifecycle === "archived",
     links,
-    dependencies: dependencies.map(toGovernanceDependencyRecord),
+    dependencies,
   });
   const runtimeClaim = id ? runtimeClaimSnapshots?.get(id) : undefined;
   const reasons: ReadyTaskExclusion["reasons"] = governance.readiness.reasons.map(
@@ -1295,88 +797,81 @@ async function evaluateDocumentWithAuthority(
   backlogDir: string,
   document: ReadyDocument,
   documents: ReadyDocument[],
-  latestExecutionLog?: TaskRuntimeExecutionLog,
-  authorityContext?: ReadyAuthorityContext,
-  projectedDependencies?: ReadyTaskDependency[],
+  latestExecutionLog: TaskRuntimeExecutionLog | undefined,
+  authorityContext: ReadyAuthorityContext,
 ): Promise<{ candidate?: ReadyTaskCandidate; exclusion?: ReadyTaskExclusion }> {
+  function reader(root: string) {
+    const existing = authorityContext.dependenciesByRoot.get(root);
+    if (existing) return existing;
+    const read = createDependencyReader(root, backlogDir);
+    authorityContext.dependenciesByRoot.set(root, read);
+    return read;
+  }
   const taskId = asString(document.frontmatter?.id);
   if (!taskId) {
-    return evaluateDocument(rootDir, document, documents, latestExecutionLog);
+    return evaluateDocument(rootDir, document, reader(rootDir), latestExecutionLog);
   }
 
-  const authority = authorityContext
-    ? resolveTaskAuthorityFromGitContext(
-        {
-          rootDir,
-          taskId,
-          runtimeBranch: latestExecutionLog?.branch,
-        },
-        authorityContext.git,
-      )
-    : {
-        rootDir,
-      };
+  const authority = resolveTaskAuthorityFromGitContext(
+    { rootDir, taskId, runtimeBranch: latestExecutionLog?.branch },
+    authorityContext.git,
+  );
   if (authority.rootDir === rootDir) {
     const runtimeClaimSnapshotsPromise =
-      authorityContext?.runtimeClaimSnapshotsByRoot.get(authority.rootDir)
+      authorityContext.runtimeClaimSnapshotsByRoot.get(authority.rootDir)
       ?? loadTaskRuntimeClaimSnapshots({
         rootDir: authority.rootDir,
         taskIds: documents
           .map((candidate) => asString(candidate.frontmatter?.id))
           .filter((id): id is string => Boolean(id)),
       });
-    authorityContext?.runtimeClaimSnapshotsByRoot.set(
-      authority.rootDir,
-      runtimeClaimSnapshotsPromise,
-    );
+    authorityContext.runtimeClaimSnapshotsByRoot.set(authority.rootDir, runtimeClaimSnapshotsPromise);
     return evaluateDocument(
       rootDir,
       document,
-      documents,
+      reader(rootDir),
       latestExecutionLog,
       await runtimeClaimSnapshotsPromise,
-      authority.rootDir === rootDir ? projectedDependencies : undefined,
     );
   }
 
-  const documentsPromise = authorityContext?.documentsByRoot.get(authority.rootDir)
+  const documentsPromise = authorityContext.documentsByRoot.get(authority.rootDir)
     ?? readReadyDocuments(authority.rootDir, backlogDir);
-  authorityContext?.documentsByRoot.set(authority.rootDir, documentsPromise);
+  authorityContext.documentsByRoot.set(authority.rootDir, documentsPromise);
   const authorityDocuments = await documentsPromise;
   const authorityDocument = authorityDocuments.find(
     (candidate) => asString(candidate.frontmatter?.id) === taskId,
   );
   if (!authorityDocument) {
-    return evaluateDocument(rootDir, document, documents, latestExecutionLog);
+    return evaluateDocument(rootDir, document, reader(rootDir), latestExecutionLog);
   }
 
   const runtimeKey = `${authority.rootDir}\0${taskId}`;
-  const runtimePromise = authorityContext?.runtimeByRootAndTask.get(runtimeKey)
+  const runtimePromise = authorityContext.runtimeByRootAndTask.get(runtimeKey)
     ?? loadTaskExecutionLogSummaries({
       rootDir: authority.rootDir,
       taskIds: [taskId],
     });
-  authorityContext?.runtimeByRootAndTask.set(runtimeKey, runtimePromise);
+  authorityContext.runtimeByRootAndTask.set(runtimeKey, runtimePromise);
   const authorityRuntime = await runtimePromise;
   const runtimeClaimSnapshotsPromise =
-    authorityContext?.runtimeClaimSnapshotsByRoot.get(authority.rootDir)
+    authorityContext.runtimeClaimSnapshotsByRoot.get(authority.rootDir)
     ?? loadTaskRuntimeClaimSnapshots({
       rootDir: authority.rootDir,
       taskIds: authorityDocuments
         .map((candidate) => asString(candidate.frontmatter?.id))
         .filter((id): id is string => Boolean(id)),
     });
-  authorityContext?.runtimeClaimSnapshotsByRoot.set(
+  authorityContext.runtimeClaimSnapshotsByRoot.set(
     authority.rootDir,
     runtimeClaimSnapshotsPromise,
   );
   return evaluateDocument(
     authority.rootDir,
     authorityDocument,
-    authorityDocuments,
+    reader(authority.rootDir),
     authorityRuntime.get(taskId),
     await runtimeClaimSnapshotsPromise,
-    projectedDependencies,
   );
 }
 
@@ -1411,11 +906,7 @@ export async function selectReadyTasks(
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const backlogDir = options.backlogDir ?? "backlog";
   const documents = await readReadyDocuments(rootDir, backlogDir);
-  const graphContext = await buildReadyGraphContext({
-    rootDir,
-    backlogDir,
-    documents,
-  });
+
   const taskIds = documents
     .map((document) => asString(document.frontmatter?.id))
     .filter((id): id is string => Boolean(id));
@@ -1433,6 +924,7 @@ export async function selectReadyTasks(
       worktrees: listGitWorktrees(rootDir),
     },
     documentsByRoot: new Map([[rootDir, Promise.resolve(documents)]]),
+    dependenciesByRoot: new Map(),
     runtimeByRootAndTask: new Map(),
     runtimeClaimSnapshotsByRoot: new Map([[rootDir, Promise.resolve(runtimeClaimSnapshots)]]),
   };
@@ -1446,7 +938,6 @@ export async function selectReadyTasks(
         documents,
         taskId ? runtimeSummaries.get(taskId) : undefined,
         authorityContext,
-        taskId ? graphContext.dependenciesByTaskId.get(taskId) : undefined,
       );
     }),
   );

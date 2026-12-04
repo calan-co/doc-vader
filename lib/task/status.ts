@@ -204,14 +204,13 @@ function stableUniqueReferences(
 }
 
 function collectAuthoredStatusReferences(options: {
-  dependencies: Array<{ target: string }>;
   links: Record<string, unknown>;
   bodySections: CanonicalTaskBodySection[];
 }): AuthoredStatusReference[] {
-  const formal = options.dependencies.map((dependency) => ({
+  const formal = asLinkArray(options.links.depends_on).map((target) => ({
     scope: "formal" as const,
     sourceKey: "depends_on",
-    target: dependency.target,
+    target,
   }));
 
   const informational = Object.entries(options.links).flatMap(([sourceKey, value]) => {
@@ -384,6 +383,10 @@ function referenceMatchesEdge(options: {
     return false;
   }
 
+  if (sourceKey === "depends_on") {
+    return options.authored.target === displayTarget(options.edge);
+  }
+
   const authoredTokens = referenceTokens(
     options.taskFilePath,
     options.authored.target,
@@ -474,7 +477,6 @@ async function collectTaskStatusGraphFacts(options: {
   );
 
   const authoredReferences = collectAuthoredStatusReferences({
-    dependencies: canonicalTask.dependencies,
     links: canonicalTask.validation.links,
     bodySections: canonicalTask.body.sections,
   });
