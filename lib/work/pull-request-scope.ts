@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_WORKSPACE_DIRS, parseDocumentFrontmatter } from './projection.js';
 import { matchesItemIdentity } from './canonical-item.js';
@@ -31,10 +31,8 @@ export function pinnedBlob(root: string, head: string, relative: string): Buffer
 
 // Inventory the published namespace, including documents inherited from the base.
 // These paths prove identity; they are not claim inputs or receipt fields.
-function verifyPinnedTargets(root: string, head: string, selected: string, taskId: string, record?: string) {
+function* pinnedWorkspaceDocuments(root: string, head: string, record?: string) {
   const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-  const id = canonicalizeWorkItemScopeRef(taskId);
-  let matches = 0;
   try {
     const listing = readPinnedObject(root, 'ls-tree', '-r', '-t', '-z', head, '--', ...DEFAULT_WORKSPACE_DIRS);
     const entries = utf8.decode(listing).split('\0');
@@ -49,13 +47,21 @@ function verifyPinnedTargets(root: string, head: string, selected: string, taskI
       if (file.startsWith('backlog/audit/') || file.split('/').some(part => part.startsWith('.'))) continue;
       const bytes = readPinnedObject(root, 'cat-file', 'blob', oid);
       const { data } = parseDocumentFrontmatter(utf8.decode(bytes));
-      if (!matchesItemIdentity(data.id, id)) continue;
-      if (file !== selected || data.type !== 'work-item' || data.lifecycle === 'archived') fail('Unexpected pinned Work Item candidate');
-      matches++;
+      yield {file, data};
     }
   } catch (error) {
     if (error instanceof TaskCommandError) throw error;
     fail('Could not inventory the pinned tree');
+  }
+}
+
+function verifyPinnedTargets(root: string, head: string, selected: string, taskId: string, record?: string) {
+  const id = canonicalizeWorkItemScopeRef(taskId);
+  let matches = 0;
+  for (const {file, data} of pinnedWorkspaceDocuments(root, head, record)) {
+    if (!matchesItemIdentity(data.id, id)) continue;
+    if (file !== selected || data.type !== 'work-item' || data.lifecycle === 'archived') fail('Unexpected pinned Work Item candidate');
+    matches++;
   }
   if (matches !== 1) fail('Expected one selected Work Item in the pinned tree');
 }
@@ -97,22 +103,45 @@ export function isActiveRuntimeTaskClaim(claim: RuntimeClaimRecord | undefined |
   return claim?.target_type === 'task' && claim.target_id === taskId && claim.state === 'active' && Date.parse(claim.expires_at) > Date.now();
 }
 
-// No caller ref, base override, provider file inventory, or implicit remote tracking update.
-export function auditPullRequestScope(options: {
-  root: string; taskId: string; claimId: string; workItem: string; newRecord?: string; candidateBytes?: Buffer;
-}, expected?: PullRequestScope): PullRequestScope {
-  const { claimId, taskId } = options;
+type ScopeTarget = { root: string; taskId: string; workItem: string; newRecord?: string; candidateBytes?: Buffer };
+
+function worktreeStatus(root: string) {
+  return readPinnedObject(root,'status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none');
+}
+
+function assertClean(root: string) {
+  if (worktreeStatus(root).length) throw new TaskCommandError('WORK_PR_SCOPE_DIRTY','Index, worktree and untracked paths must match the published head.');
+}
+
+// A dirty edit removing the published link must not downgrade recovery to the legacy path.
+export function hasRecoveryPrLink(target: ScopeTarget & {candidateBytes: Buffer}): boolean {
+  const linked = (urls: unknown) => urls !== undefined && !(Array.isArray(urls) && !urls.length);
+  if (linked(parseDocumentFrontmatter(target.candidateBytes.toString()).data.links?.pull_requests)) return true;
+  const head = spawnSync('git',['--no-replace-objects','rev-parse','--verify','--quiet','HEAD'],{cwd:target.root,encoding:'utf8',env:{...process.env,LC_ALL:'C'}});
+  if (head.error) throw head.error;
+  if (head.status === 1 || (head.status === 128 && head.stderr.includes('not a git repository'))) return false;
+  if (head.status !== 0) fail('Could not inspect the published Work Item');
+  const oid = head.stdout.trim();
+  const selected = pinnedBlob(target.root, oid, target.workItem);
+  if (selected && linked(parseDocumentFrontmatter(selected.toString()).data.links?.pull_requests)) return true;
+  // Neither checkout paths nor a diff can establish the absence of a published link.
+  for (const {data} of pinnedWorkspaceDocuments(target.root, oid)) {
+    if (data.type === 'work-item' && linked(data.links?.pull_requests) &&
+        matchesItemIdentity(data.id, canonicalizeWorkItemScopeRef(target.taskId))) return true;
+  }
+  return false;
+}
+
+// No caller ref, base override, provider file inventory, or claim needed to identify the PR.
+function pinPullRequestScope(options: ScopeTarget, expected?: PullRequestScope) {
+  const { taskId } = options;
   const root = realpathSync(options.root);
-  if (!existsSync(path.join(root,'.doc-vader/runtime/runtime.sqlite'))) throw new TaskCommandError('TASK_RUNTIME_CLAIM_MISSING','An active runtime claim is required.');
   const exec = (bin: string, args: string[]) => {
     try { return execFileSync(bin, args, { cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe'], timeout: 30_000 }); }
     catch { return fail(`Cannot verify ${bin} ${args[0]}`); }
   };
   const git = (...args: string[]) => exec('git', ['--no-replace-objects', ...args]);
-  const clean = () => {
-    if (git('status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none')) throw new TaskCommandError('WORK_PR_SCOPE_DIRTY','Index, worktree and untracked paths must match the published head.');
-  };
-  clean();
+  assertClean(root);
   // Bootstrap from this commit's Work Item; the provider and remote must confirm the same head.
   const head = git('rev-parse','HEAD').trim();
   const relative = path.relative(root, path.resolve(root,options.workItem)).split(path.sep).join('/');
@@ -138,8 +167,9 @@ export function auditPullRequestScope(options: {
   git('fetch','--no-tags','--no-prune','--no-write-fetch-head','--no-recurse-submodules','--refmap=','origin', ...refs);
   const remote = git('ls-remote','--refs','origin', ...refs).trim().split('\n').sort();
   if (JSON.stringify(remote) !== JSON.stringify([`${m.head.sha}\t${refs[0]}`,`${m.base.sha}\t${refs[1]}`].sort())) fail('Remote ref OIDs differ from PR metadata');
-  if (!/^[a-f0-9]{40}$/.test(git('merge-base','--all',m.base.sha,m.head.sha).trim())) fail('No unique merge base');
-  const inputs = git('diff','--no-ext-diff','--no-renames','--ignore-submodules=none','--name-only','-z',`${m.base.sha}...${m.head.sha}`,'--').split('\0').filter(Boolean).sort();
+  const mergeBase = git('merge-base','--all',m.base.sha,m.head.sha).trim();
+  if (!/^[a-f0-9]{40}$/.test(mergeBase)) fail('No unique merge base');
+  const inputs = git('diff','--no-ext-diff','--no-renames','--ignore-submodules=none','--name-only','-z',mergeBase,m.head.sha,'--').split('\0').filter(Boolean).sort();
   if (!inputs.length || inputs.some(p => /[\\\x00-\x1f\uFFFD]/.test(p))) fail('Empty or unsupported Git changeset');
   const outputs = [options.workItem,...(options.newRecord ? [options.newRecord] : [])].map((file,i) => {
     const abs = path.resolve(root,file), rel = path.relative(root,abs).split(path.sep).join('/');
@@ -157,6 +187,77 @@ export function auditPullRequestScope(options: {
   const fields = {pr,prId:m.id,repoId:m.base.repo.id,source:m.head.ref,head:m.head.sha,target:m.base.ref,base:m.base.sha,inputs,outputs};
   const receipt = {...fields,digest:createHash('sha256').update(JSON.stringify(fields)).digest('hex')};
   if (expected && receipt.digest !== expected.digest) fail('Pinned PR identity or scope changed');
+  if (git('symbolic-ref','HEAD').trim() !== refs[0] || git('rev-parse','HEAD').trim() !== receipt.head) fail('Local PR source changed');
+  return {receipt, mergeBase};
+}
+
+// Status alone hides skip-worktree/assume-unchanged entries and ignored recreations of deleted inputs.
+function observableRecoveryPaths(root: string, scope: PullRequestScope): boolean {
+  const missing = new Set([...scope.inputs, ...scope.outputs]);
+  for (const entry of readPinnedObject(root, 'ls-files', '-v', '-z').toString().split('\0')) {
+    if (missing.delete(entry.slice(2)) && !entry.startsWith('H ')) return false;
+  }
+  for (const file of missing) {
+    const entry = lstatSync(path.join(root,file), {throwIfNoEntry:false});
+    if (entry && !entry.isDirectory()) return false;
+  }
+  return true;
+}
+
+type RecoveryScope = PullRequestScope & { rawInputs: string };
+
+// Sample raw checkout bytes, not Git's cleaned/normalized blobs. The WI is the
+// one intended write: its original and resulting bytes have independent checks.
+function rawInputDigest(root: string, scope: PullRequestScope): string {
+  const hash = createHash('sha256');
+  const base = realpathSync(root);
+  for (const input of scope.inputs) {
+    if (input === scope.outputs[0]) continue;
+    const file = path.join(base,input);
+    const entry = lstatSync(file,{throwIfNoEntry:false});
+    hash.update(input).update('\0');
+    if (!entry) { hash.update('absent\0'); continue; }
+    if (realpathSync(path.dirname(file)) !== path.dirname(file)) fail('Indirect recovery input path');
+    if (entry.isDirectory()) {
+      // A file replaced by a tree has no bytes of its own; the diff pins its children.
+      const published = readPinnedObject(root,'--literal-pathspecs','ls-tree','-z',scope.head,'--',input);
+      if (!published.toString().startsWith('040000 tree ')) fail('Cannot pin raw bytes of a non-file recovery input');
+      hash.update('tree\0'); continue;
+    }
+    const bytes = entry.isFile() ? readFileSync(file) : entry.isSymbolicLink() ? readlinkSync(file,{encoding:'buffer'}) : fail('Unsupported recovery input type');
+    hash.update(`${entry.isFile() ? 'file' : 'link'}:${bytes.length}:`).update(bytes);
+  }
+  return hash.digest('hex');
+}
+
+// Supported writers serialize via the active claim/path locks. This terminal
+// observation checks the result; it does not provide CAS against out-of-band writers.
+export function matchesRecoveryOutput(root: string, scope: RecoveryScope, bytes: Buffer, before: Stats): boolean {
+  if (!observableRecoveryPaths(root,scope) || rawInputDigest(root,scope) !== scope.rawInputs) return false;
+  const [relative] = scope.outputs;
+  const status = worktreeStatus(root);
+  if (status.length && !status.equals(Buffer.from(` M ${relative}\0`))) return false;
+  const file = path.join(realpathSync(root),relative);
+  const current = lstatSync(file,{throwIfNoEntry:false});
+  return !!current?.isFile() && realpathSync(file) === file && current.dev === before.dev &&
+    current.ino === before.ino && current.mode === before.mode && readFileSync(file).equals(bytes);
+}
+
+export function pinRecoveryPullRequest(target: ScopeTarget, expected?: RecoveryScope): RecoveryScope {
+  const {receipt, mergeBase} = pinPullRequestScope(target, expected);
+  if (mergeBase !== receipt.base) fail('Published head is not fresh against the PR base');
+  if (!observableRecoveryPaths(target.root,receipt)) fail('Cannot verify the recovery paths against the published tree');
+  const rawInputs = rawInputDigest(target.root,receipt);
+  if (expected && rawInputs !== expected.rawInputs) fail('Raw recovery input bytes changed during planning');
+  assertClean(target.root);
+  return {...receipt, rawInputs};
+}
+
+export function auditPullRequestScope(options: ScopeTarget & {claimId: string}, expected?: PullRequestScope): PullRequestScope {
+  const {root, claimId, taskId} = options;
+  if (!existsSync(path.join(root,'.doc-vader/runtime/runtime.sqlite'))) throw new TaskCommandError('TASK_RUNTIME_CLAIM_MISSING','An active runtime claim is required.');
+  const {receipt} = pinPullRequestScope(options, expected);
+  const {inputs, outputs} = receipt;
   const store = openRuntimeSqliteStore({rootDir:root});
   try {
     const claim = store.getClaimByToken(claimId);
@@ -170,6 +271,6 @@ export function auditPullRequestScope(options: {
     }
     if (JSON.stringify(changes.changedPaths.slice().sort()) !== JSON.stringify(inputs)) fail('Runtime changed paths differ from pinned Git scope');
   } finally { store.close(); }
-  clean();
+  assertClean(root);
   return receipt;
 }

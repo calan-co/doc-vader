@@ -9,7 +9,11 @@ status: running
 status_reason: implementation
 priority: high
 links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/146
   evidence:
+    - '[[record-wi60544-pr146-recovery-tests]]'
+  reference:
     - '[[record-20261205-065008-60544]]'
 tags:
   - afk
@@ -56,15 +60,15 @@ Recover against the verified published pull request, not default-branch history.
 
 ## Tasks
 
-- [ ] Share pinned PR identity and Git changeset verification before claim mutation; carry the same base through coverage.
+- [x] Share pinned PR identity and Git changeset verification before claim mutation; carry the same base through coverage.
 
-- [ ] Exercise dry-run, real recovery and refusal paths in isolated fixtures.
+- [x] Exercise dry-run, real recovery and refusal paths in isolated fixtures.
 
 ## Acceptance Criteria
 
-- [ ] Dry and real plans cover exactly PR inputs plus mandatory outputs; all coverage checks use the verified base and retain ownership, rename and freshness gates.
+- [x] Dry and real plans cover exactly PR inputs plus mandatory outputs; all coverage checks use the verified base and retain ownership, rename and freshness gates.
 
-- [ ] Missing, ambiguous, dirty, wrong-branch or drifting PR evidence refuses before reclaim, acquisition or writes, regardless of force; unlinked behavior remains covered.
+- [x] Missing, ambiguous, dirty, wrong-branch or drifting PR evidence refuses before reclaim, acquisition or writes, regardless of force; unlinked behavior remains covered.
 
 ## Relationships
 
