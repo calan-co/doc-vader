@@ -62,10 +62,7 @@ export async function listWorkModels(
 
   return Promise.all(
     workItemIds.map((workItemId) =>
-      loadTaskModel(workItemId, {
-        rootDir,
-        backlogDir,
-      })
+      loadTaskModel(workItemId, { rootDir, backlogDir }, projection)
     ),
   );
 }
