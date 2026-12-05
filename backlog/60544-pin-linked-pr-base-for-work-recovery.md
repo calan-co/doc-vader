@@ -1,18 +1,21 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60544'
-title: 'Pin linked PR base for Work recovery'
-subtype: 'bug'
-priority: 'high'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60544
+title: Pin linked PR base for Work recovery
+type: work-item
+subtype: bug
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
+links:
+  evidence:
+    - '[[record-20261205-065008-60544]]'
 tags:
-  - 'afk'
-  - 'runtime'
-  - 'recovery'
+  - afk
+  - runtime
+  - recovery
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal
