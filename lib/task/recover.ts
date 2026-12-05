@@ -11,10 +11,12 @@ import {
 } from "../runtime/index.js";
 import {
   runRuntimeClaimCoverageAudit,
+  stringifyMarkdown,
   transitionWorkItem,
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
-import { auditPullRequestScope, hasRecoveryPrLink, pinRecoveryPullRequest } from "../work/pull-request-scope.js";
+import { parseDocumentFrontmatter } from "../work/projection.js";
+import { auditPullRequestScope, hasRecoveryPrLink, matchesRecoveryOutput, pinRecoveryPullRequest } from "../work/pull-request-scope.js";
 import { TaskCommandError } from "./errors.js";
 import { loadTaskModel } from "./model.js";
 import {
@@ -523,6 +525,10 @@ export async function recoverTaskClaim(
   const nextState = { rootDir, consumerConfig, id: task.id, status: 'ready', statusReason: 'recoverable' };
   const preview = () => transitionWorkItem({...nextState, dryRun: true});
   const transition = (options.dryRun || pinned) ? await preview() : undefined;
+  const output = pinned && transition && !options.dryRun ? {
+    before: await fs.lstat(path.resolve(rootDir, task.filePath)),
+    bytes: Buffer.from(stringifyMarkdown(transition.frontmatter, parseDocumentFrontmatter(candidateBytes.toString()).content)),
+  } : undefined;
   if (pinned) {
     if (transition?.filePath !== path.resolve(rootDir, task.filePath)) {
       throw new TaskCommandError('WORK_PR_SCOPE_INVALID', 'Transition would write outside the pinned outputs.');
@@ -622,7 +628,8 @@ export async function recoverTaskClaim(
       const scopeChanged = pinned && (
         audit.headSha !== pinned.head || audit.headRef !== pinned.source ||
         audit.claim?.claim_token !== claimResult.claimToken ||
-        audit.changedPaths.some(file => !initialLockPaths.includes(file))
+        audit.changedPaths.some(file => !initialLockPaths.includes(file)) ||
+        !output || !matchesRecoveryOutput(rootDir, pinned, output.bytes, output.before)
       );
       if (!auditPassed || scopeChanged) {
         throw new TaskCommandError(

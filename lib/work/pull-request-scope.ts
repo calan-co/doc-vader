@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_WORKSPACE_DIRS, parseDocumentFrontmatter } from './projection.js';
 import { matchesItemIdentity } from './canonical-item.js';
@@ -31,10 +31,8 @@ export function pinnedBlob(root: string, head: string, relative: string): Buffer
 
 // Inventory the published namespace, including documents inherited from the base.
 // These paths prove identity; they are not claim inputs or receipt fields.
-function verifyPinnedTargets(root: string, head: string, selected: string, taskId: string, record?: string) {
+function* pinnedWorkspaceDocuments(root: string, head: string, record?: string) {
   const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-  const id = canonicalizeWorkItemScopeRef(taskId);
-  let matches = 0;
   try {
     const listing = readPinnedObject(root, 'ls-tree', '-r', '-t', '-z', head, '--', ...DEFAULT_WORKSPACE_DIRS);
     const entries = utf8.decode(listing).split('\0');
@@ -49,13 +47,21 @@ function verifyPinnedTargets(root: string, head: string, selected: string, taskI
       if (file.startsWith('backlog/audit/') || file.split('/').some(part => part.startsWith('.'))) continue;
       const bytes = readPinnedObject(root, 'cat-file', 'blob', oid);
       const { data } = parseDocumentFrontmatter(utf8.decode(bytes));
-      if (!matchesItemIdentity(data.id, id)) continue;
-      if (file !== selected || data.type !== 'work-item' || data.lifecycle === 'archived') fail('Unexpected pinned Work Item candidate');
-      matches++;
+      yield {file, data};
     }
   } catch (error) {
     if (error instanceof TaskCommandError) throw error;
     fail('Could not inventory the pinned tree');
+  }
+}
+
+function verifyPinnedTargets(root: string, head: string, selected: string, taskId: string, record?: string) {
+  const id = canonicalizeWorkItemScopeRef(taskId);
+  let matches = 0;
+  for (const {file, data} of pinnedWorkspaceDocuments(root, head, record)) {
+    if (!matchesItemIdentity(data.id, id)) continue;
+    if (file !== selected || data.type !== 'work-item' || data.lifecycle === 'archived') fail('Unexpected pinned Work Item candidate');
+    matches++;
   }
   if (matches !== 1) fail('Expected one selected Work Item in the pinned tree');
 }
@@ -99,30 +105,31 @@ export function isActiveRuntimeTaskClaim(claim: RuntimeClaimRecord | undefined |
 
 type ScopeTarget = { root: string; taskId: string; workItem: string; newRecord?: string; candidateBytes?: Buffer };
 
+function worktreeStatus(root: string) {
+  return readPinnedObject(root,'status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none');
+}
+
 function assertClean(root: string) {
-  if (readPinnedObject(root,'status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none').length) throw new TaskCommandError('WORK_PR_SCOPE_DIRTY','Index, worktree and untracked paths must match the published head.');
+  if (worktreeStatus(root).length) throw new TaskCommandError('WORK_PR_SCOPE_DIRTY','Index, worktree and untracked paths must match the published head.');
 }
 
 // A dirty edit removing the published link must not downgrade recovery to the legacy path.
 export function hasRecoveryPrLink(target: ScopeTarget & {candidateBytes: Buffer}): boolean {
-  const linked = (bytes: Buffer | undefined, checkIdentity = false) => {
-    if (!bytes) return false;
-    const {data} = parseDocumentFrontmatter(bytes.toString());
-    const urls = data.links?.pull_requests;
-    if (urls === undefined || (Array.isArray(urls) && !urls.length)) return false;
-    return !checkIdentity || (data.type === 'work-item' && matchesItemIdentity(data.id, canonicalizeWorkItemScopeRef(target.taskId)));
-  };
-  if (linked(target.candidateBytes)) return true;
+  const linked = (urls: unknown) => urls !== undefined && !(Array.isArray(urls) && !urls.length);
+  if (linked(parseDocumentFrontmatter(target.candidateBytes.toString()).data.links?.pull_requests)) return true;
   const head = spawnSync('git',['--no-replace-objects','rev-parse','--verify','--quiet','HEAD'],{cwd:target.root,encoding:'utf8',env:{...process.env,LC_ALL:'C'}});
   if (head.error) throw head.error;
   if (head.status === 1 || (head.status === 128 && head.stderr.includes('not a git repository'))) return false;
   if (head.status !== 0) fail('Could not inspect the published Work Item');
   const oid = head.stdout.trim();
-  if (linked(pinnedBlob(target.root,oid,target.workItem))) return true;
-  // Check preimages too: a dirty rename plus a removed link can change the selected path.
-  const preimages = readPinnedObject(target.root,'diff','--no-ext-diff','--no-renames','--diff-filter=DM','--name-only','-z',oid,'--','backlog');
-  return preimages.toString().split('\0').some(file =>
-    file !== target.workItem && file.toLowerCase().endsWith('.md') && linked(pinnedBlob(target.root,oid,file), true));
+  const selected = pinnedBlob(target.root, oid, target.workItem);
+  if (selected && linked(parseDocumentFrontmatter(selected.toString()).data.links?.pull_requests)) return true;
+  // Neither checkout paths nor a diff can establish the absence of a published link.
+  for (const {data} of pinnedWorkspaceDocuments(target.root, oid)) {
+    if (data.type === 'work-item' && linked(data.links?.pull_requests) &&
+        matchesItemIdentity(data.id, canonicalizeWorkItemScopeRef(target.taskId))) return true;
+  }
+  return false;
 }
 
 // No caller ref, base override, provider file inventory, or claim needed to identify the PR.
@@ -184,9 +191,35 @@ function pinPullRequestScope(options: ScopeTarget, expected?: PullRequestScope) 
   return {receipt, mergeBase};
 }
 
+// Status alone hides skip-worktree/assume-unchanged entries and ignored recreations of deleted inputs.
+function observableRecoveryPaths(root: string, scope: PullRequestScope): boolean {
+  const missing = new Set([...scope.inputs, ...scope.outputs]);
+  for (const entry of readPinnedObject(root, 'ls-files', '-v', '-z').toString().split('\0')) {
+    if (missing.delete(entry.slice(2)) && !entry.startsWith('H ')) return false;
+  }
+  for (const file of missing) {
+    const entry = lstatSync(path.join(root,file), {throwIfNoEntry:false});
+    if (entry && !entry.isDirectory()) return false;
+  }
+  return true;
+}
+
+// Locks permit a write; they don't prove the writer produced the intended bytes.
+export function matchesRecoveryOutput(root: string, scope: PullRequestScope, bytes: Buffer, before: Stats): boolean {
+  if (!observableRecoveryPaths(root,scope)) return false;
+  const [relative] = scope.outputs;
+  const status = worktreeStatus(root);
+  if (status.length && !status.equals(Buffer.from(` M ${relative}\0`))) return false;
+  const file = path.join(realpathSync(root),relative);
+  const current = lstatSync(file,{throwIfNoEntry:false});
+  return !!current?.isFile() && realpathSync(file) === file && current.dev === before.dev &&
+    current.ino === before.ino && current.mode === before.mode && readFileSync(file).equals(bytes);
+}
+
 export function pinRecoveryPullRequest(target: ScopeTarget, expected?: PullRequestScope) {
   const {receipt, mergeBase} = pinPullRequestScope(target, expected);
   if (mergeBase !== receipt.base) fail('Published head is not fresh against the PR base');
+  if (!observableRecoveryPaths(target.root,receipt)) fail('Cannot verify the recovery paths against the published tree');
   assertClean(target.root);
   return receipt;
 }

@@ -140,9 +140,12 @@ function project(pr?: string, fault = '') {
     const fs=require('node:fs'), write=fs.promises.writeFile, fault=${JSON.stringify(fault)};
     fs.promises.writeFile=async (file,...args)=>{
       await write(file,...args);
-      if(fault==='recover-terminal-drift' && file===require('node:path').resolve(${JSON.stringify(wi)})) {
-        fs.writeFileSync('unexpected.txt','concurrent work');
-        fs.appendFileSync(file,'concurrent edit\\n');
+      if(fault.startsWith('recover-terminal-') && file===require('node:path').resolve(${JSON.stringify(wi)})) {
+        const victim = fault.includes('input') ? ${JSON.stringify(record)} : file;
+        if(fault.endsWith('extra-edit')) fs.writeFileSync('unexpected.txt','concurrent work');
+        if(fault.endsWith('hidden-edit')) exec('git',['update-index','--assume-unchanged',victim]);
+        if(fault.endsWith('delete')) fs.unlinkSync(victim);
+        else fs.appendFileSync(victim,'concurrent edit\\n');
       }
       if(file===require('node:path').resolve(${JSON.stringify(record)}) && args[1]?.flag==='wx') {
         if(fault==='link-move') fs.renameSync(${JSON.stringify(wi)},'backlog/moved.md');
@@ -194,12 +197,17 @@ it.each(['staging','ready'])('recovers using only published staging inputs and t
   const real=run(...args); expect(real.status,real.stderr).toBe(0);
   expect(JSON.parse(real.stdout)).toMatchObject({executionLogEntry:{state:'completed'},transition:{frontmatter:{status:'ready'}}});
 });
-it('halts on unexpected terminal changes without a second unaudited WI write', {timeout:30_000}, () => {
-  const {run,root}=project('https://github.com/example/repo/pull/91','recover-terminal-drift');
+it.each(['wi-edit','wi-delete','input-edit','input-delete','input-hidden-edit','extra-edit'])('halts on terminal content drift: %s', {timeout:30_000}, fault => {
+  const {run,root}=project('https://github.com/example/repo/pull/91',`recover-terminal-${fault}`);
   const result=run('work','recover','wi-123','--json');
   expect(result.status,result.stderr).toBe(1);
   expect(JSON.parse(result.stderr).error.code).toBe('TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED');
-  expect(readFileSync(path.join(root,wi),'utf8').match(/concurrent edit/g)).toHaveLength(1);
+  const victim = path.join(root,fault.startsWith('input-') ? record : wi);
+  if (fault.endsWith('delete')) expect(existsSync(victim)).toBe(false);
+  else expect(readFileSync(victim,'utf8').match(/concurrent edit/g)).toHaveLength(1);
+  const store = openRuntimeSqliteStore({rootDir:root});
+  try { expect(store.listExecutionLogEntries().map(entry => entry.state)).not.toContain('completed'); }
+  finally { store.close(); }
 });
 it('plans both sides of a published rename but refuses to write the WI under rename policy', {timeout:30_000}, () => {
   const {run,root}=project('https://github.com/example/repo/pull/91','recover-rename');
@@ -210,14 +218,26 @@ it('plans both sides of a published rename but refuses to write the WI under ren
   const write=run(...args); expect(write.status,write.stderr).toBe(1);
   expect(readFileSync(path.join(root,wi))).toEqual(before);
 });
-it.each(['wrong-branch','requested-branch','moved-base','retarget','stale-base','missing','ambiguous-link','ambiguous-base','dirty','removed-link','moved-wi'])('linked recovery refuses %s before force, reclaim or writes', {timeout:30_000}, fault => {
+it.each(['wrong-branch','requested-branch','moved-base','retarget','stale-base','missing','ambiguous-link','ambiguous-base','dirty','removed-link','moved-wi','type-change','sparse-relocation'])('linked recovery refuses %s before force, reclaim or writes', {timeout:30_000}, fault => {
   const {root,git,run}=project('https://github.com/example/repo/pull/91',`recover-${fault}`);
-  const selected = fault === 'moved-wi' ? 'backlog/123-moved.md' : wi;
+  const relocated = ['moved-wi','type-change','sparse-relocation'].includes(fault);
+  const selected = relocated ? 'backlog/123-moved.md' : wi;
   if (fault === 'moved-wi') git('mv',wi,selected);
+  if (fault === 'type-change' || fault === 'sparse-relocation') {
+    writeFileSync(path.join(root,selected),readFileSync(path.join(root,wi)));
+    writeFileSync(path.join(root,'.git/info/exclude'),`${selected}\n`);
+    if (fault === 'type-change') {
+      rmSync(path.join(root,wi)); symlinkSync(path.basename(selected),path.join(root,wi));
+      expect(git('diff','--name-status','HEAD')).toBe(`T\t${wi}`);
+    } else {
+      git('sparse-checkout','set','--no-cone','/*',`!/${wi}`);
+      expect(existsSync(path.join(root,wi))).toBe(false); expect(git('status','--porcelain')).toBe('');
+    }
+  }
   const target = path.join(root,selected);
   if (fault === 'wrong-branch') git('switch','-c','same-commit-different-source');
   if (fault === 'dirty') { writeFileSync(path.join(root,record),'local'); git('add',record); }
-  if (fault === 'removed-link' || fault === 'moved-wi') writeFileSync(target,readFileSync(target,'utf8').replace(/  pull_requests:.+\n/,''));
+  if (fault === 'removed-link' || relocated) writeFileSync(target,readFileSync(target,'utf8').replace(/  pull_requests:.+\n/,''));
   const state = () => {
     const store=openRuntimeSqliteStore({rootDir:root});
     try { return [store.listClaims(),store.listLocks(),store.listScopeLocks(),store.listExecutionLogEntries(),readFileSync(target),readFileSync(path.join(root,record)),git('status','--porcelain'),existsSync(path.join(root,'.doc-vader/runtime/recovery-checkpoints'))]; }
