@@ -1,0 +1,81 @@
+---
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60542
+title: Align formal dependency readiness and status
+type: work-item
+subtype: bug
+lifecycle: active
+status: running
+status_reason: implementation
+priority: high
+links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/138
+  reference:
+    - '[[../docs/architecture/decisions/adr-008-work-item-governance-kernel]]'
+  evidence:
+    - '[[record-20261204-105806-60542]]'
+tags:
+  - afk
+  - bug
+  - work-management
+$content_schema: schemas/work-management/content/work-item.json
+transition_receipts:
+  - item: wi:60542
+    at: '2026-12-04T13:38:26.520Z'
+    before_sha256: a24bf999978b1064d102820d2e48b4088b4b8ad3eea590c8a516b3b23486a077
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+  - item: wi:60542
+    at: '2026-12-04T18:49:30.163Z'
+    before_sha256: 173e5884d8f6dd66c156c3d40575112a0215505112d60b22b2b48a551c1f7ba5
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: 3e85a8fb7f4ab1e7d62383aaeaeed28ef3c6668c56095d6a6e8cb1510becc3df
+---
+
+## Goal
+
+Make dv work ready and dv work status agree on whether each authored formal dependency is satisfied, without treating an unresolved target as ready.
+
+## Background
+
+- Observed on staging: wi-60540 names completed wi-60539 both by frontmatter wikilink and by a body depends_on edge to `work-item:60539`. The ready selector excludes wi-60540 with dependency_state_unknown; status reports dependencies satisfied and runtime ready despite an unresolved formal graph diagnostic. This blocks normal selection.
+
+- To reproduce on affected staging with no conflicting runtime claim: compare `dv work ready --json` (wi-60540 exclusion) with `dv work status wi-60540 --json` (validation.dependenciesSatisfied, runtime.markdownReady and graph diagnostics). For controls use an isolated ready AFK item with a body-only typed dependency on a running or absent target.
+
+- Root cause: projection looks up the Markdown-wrapped typed endpoint as a document alias instead of canonical Work Item identity. Ready evaluates body and frontmatter dependency inputs, but the status model computes governance facts from frontmatter links alone.
+
+## Tasks
+
+- [ ] Verify the built CLI regression for completed, running and absent targets against the affected base and the repair.
+
+- [ ] Verify canonical endpoint resolution and shared dependency facts without losing authored relationship provenance or wikilink support.
+
+## Acceptance Criteria
+
+- [ ] Given an otherwise selectable AFK item and a completed target referenced by both typed body edge and path wikilink, ready includes the item with one known, satisfied dependency; status reports dependencies satisfied and runtime ready, retains both authored relationships and has no unresolved diagnostic.
+
+- [ ] With a body-only typed dependency on a running target, ready excludes with dependency_blocked and status reports dependencies unsatisfied and runtime not ready; the graph resolves the target.
+
+- [ ] With the target absent, ready excludes with dependency_state_unknown and status reports dependencies unsatisfied and runtime not ready; the formal unresolved-target diagnostic retains the original target. The persisted item status remains ready in all three controls.
+
+## Relationships
+
+- `targets`: `work-item:60368`
