@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -97,22 +97,44 @@ export function isActiveRuntimeTaskClaim(claim: RuntimeClaimRecord | undefined |
   return claim?.target_type === 'task' && claim.target_id === taskId && claim.state === 'active' && Date.parse(claim.expires_at) > Date.now();
 }
 
-// No caller ref, base override, provider file inventory, or implicit remote tracking update.
-export function auditPullRequestScope(options: {
-  root: string; taskId: string; claimId: string; workItem: string; newRecord?: string; candidateBytes?: Buffer;
-}, expected?: PullRequestScope): PullRequestScope {
-  const { claimId, taskId } = options;
+type ScopeTarget = { root: string; taskId: string; workItem: string; newRecord?: string; candidateBytes?: Buffer };
+
+function assertClean(root: string) {
+  if (readPinnedObject(root,'status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none').length) throw new TaskCommandError('WORK_PR_SCOPE_DIRTY','Index, worktree and untracked paths must match the published head.');
+}
+
+// A dirty edit removing the published link must not downgrade recovery to the legacy path.
+export function hasRecoveryPrLink(target: ScopeTarget & {candidateBytes: Buffer}): boolean {
+  const linked = (bytes: Buffer | undefined, checkIdentity = false) => {
+    if (!bytes) return false;
+    const {data} = parseDocumentFrontmatter(bytes.toString());
+    const urls = data.links?.pull_requests;
+    if (urls === undefined || (Array.isArray(urls) && !urls.length)) return false;
+    return !checkIdentity || (data.type === 'work-item' && matchesItemIdentity(data.id, canonicalizeWorkItemScopeRef(target.taskId)));
+  };
+  if (linked(target.candidateBytes)) return true;
+  const head = spawnSync('git',['--no-replace-objects','rev-parse','--verify','--quiet','HEAD'],{cwd:target.root,encoding:'utf8',env:{...process.env,LC_ALL:'C'}});
+  if (head.error) throw head.error;
+  if (head.status === 1 || (head.status === 128 && head.stderr.includes('not a git repository'))) return false;
+  if (head.status !== 0) fail('Could not inspect the published Work Item');
+  const oid = head.stdout.trim();
+  if (linked(pinnedBlob(target.root,oid,target.workItem))) return true;
+  // Check preimages too: a dirty rename plus a removed link can change the selected path.
+  const preimages = readPinnedObject(target.root,'diff','--no-ext-diff','--no-renames','--diff-filter=DM','--name-only','-z',oid,'--','backlog');
+  return preimages.toString().split('\0').some(file =>
+    file !== target.workItem && file.toLowerCase().endsWith('.md') && linked(pinnedBlob(target.root,oid,file), true));
+}
+
+// No caller ref, base override, provider file inventory, or claim needed to identify the PR.
+function pinPullRequestScope(options: ScopeTarget, expected?: PullRequestScope) {
+  const { taskId } = options;
   const root = realpathSync(options.root);
-  if (!existsSync(path.join(root,'.doc-vader/runtime/runtime.sqlite'))) throw new TaskCommandError('TASK_RUNTIME_CLAIM_MISSING','An active runtime claim is required.');
   const exec = (bin: string, args: string[]) => {
     try { return execFileSync(bin, args, { cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe'], timeout: 30_000 }); }
     catch { return fail(`Cannot verify ${bin} ${args[0]}`); }
   };
   const git = (...args: string[]) => exec('git', ['--no-replace-objects', ...args]);
-  const clean = () => {
-    if (git('status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none')) throw new TaskCommandError('WORK_PR_SCOPE_DIRTY','Index, worktree and untracked paths must match the published head.');
-  };
-  clean();
+  assertClean(root);
   // Bootstrap from this commit's Work Item; the provider and remote must confirm the same head.
   const head = git('rev-parse','HEAD').trim();
   const relative = path.relative(root, path.resolve(root,options.workItem)).split(path.sep).join('/');
@@ -138,8 +160,9 @@ export function auditPullRequestScope(options: {
   git('fetch','--no-tags','--no-prune','--no-write-fetch-head','--no-recurse-submodules','--refmap=','origin', ...refs);
   const remote = git('ls-remote','--refs','origin', ...refs).trim().split('\n').sort();
   if (JSON.stringify(remote) !== JSON.stringify([`${m.head.sha}\t${refs[0]}`,`${m.base.sha}\t${refs[1]}`].sort())) fail('Remote ref OIDs differ from PR metadata');
-  if (!/^[a-f0-9]{40}$/.test(git('merge-base','--all',m.base.sha,m.head.sha).trim())) fail('No unique merge base');
-  const inputs = git('diff','--no-ext-diff','--no-renames','--ignore-submodules=none','--name-only','-z',`${m.base.sha}...${m.head.sha}`,'--').split('\0').filter(Boolean).sort();
+  const mergeBase = git('merge-base','--all',m.base.sha,m.head.sha).trim();
+  if (!/^[a-f0-9]{40}$/.test(mergeBase)) fail('No unique merge base');
+  const inputs = git('diff','--no-ext-diff','--no-renames','--ignore-submodules=none','--name-only','-z',mergeBase,m.head.sha,'--').split('\0').filter(Boolean).sort();
   if (!inputs.length || inputs.some(p => /[\\\x00-\x1f\uFFFD]/.test(p))) fail('Empty or unsupported Git changeset');
   const outputs = [options.workItem,...(options.newRecord ? [options.newRecord] : [])].map((file,i) => {
     const abs = path.resolve(root,file), rel = path.relative(root,abs).split(path.sep).join('/');
@@ -157,6 +180,22 @@ export function auditPullRequestScope(options: {
   const fields = {pr,prId:m.id,repoId:m.base.repo.id,source:m.head.ref,head:m.head.sha,target:m.base.ref,base:m.base.sha,inputs,outputs};
   const receipt = {...fields,digest:createHash('sha256').update(JSON.stringify(fields)).digest('hex')};
   if (expected && receipt.digest !== expected.digest) fail('Pinned PR identity or scope changed');
+  if (git('symbolic-ref','HEAD').trim() !== refs[0] || git('rev-parse','HEAD').trim() !== receipt.head) fail('Local PR source changed');
+  return {receipt, mergeBase};
+}
+
+export function pinRecoveryPullRequest(target: ScopeTarget, expected?: PullRequestScope) {
+  const {receipt, mergeBase} = pinPullRequestScope(target, expected);
+  if (mergeBase !== receipt.base) fail('Published head is not fresh against the PR base');
+  assertClean(target.root);
+  return receipt;
+}
+
+export function auditPullRequestScope(options: ScopeTarget & {claimId: string}, expected?: PullRequestScope): PullRequestScope {
+  const {root, claimId, taskId} = options;
+  if (!existsSync(path.join(root,'.doc-vader/runtime/runtime.sqlite'))) throw new TaskCommandError('TASK_RUNTIME_CLAIM_MISSING','An active runtime claim is required.');
+  const {receipt} = pinPullRequestScope(options, expected);
+  const {inputs, outputs} = receipt;
   const store = openRuntimeSqliteStore({rootDir:root});
   try {
     const claim = store.getClaimByToken(claimId);
@@ -170,6 +209,6 @@ export function auditPullRequestScope(options: {
     }
     if (JSON.stringify(changes.changedPaths.slice().sort()) !== JSON.stringify(inputs)) fail('Runtime changed paths differ from pinned Git scope');
   } finally { store.close(); }
-  clean();
+  assertClean(root);
   return receipt;
 }

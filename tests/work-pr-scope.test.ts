@@ -4,6 +4,8 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 
+import { openRuntimeSqliteStore } from '../lib/runtime/sqlite-store.js';
+
 const cli = path.resolve('dist/cli/doc-vader.js');
 const roots: string[] = [];
 const wi = 'backlog/123-test.md', record = 'backlog/records/record-ci.md';
@@ -87,6 +89,18 @@ function project(pr?: string, fault = '') {
     writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('  pull_requests:',"  evidence: ['[[record-ci]]']\n  pull_requests:"));
     if (fault !== 'ignored-complete' && !fault.startsWith('config-')) git('add',record);
   }
+  const recovery = fault.startsWith('recover-');
+  if (recovery) {
+    // The linked WI is inherited from staging, not a PR input; main sees unrelated history.
+    git('branch','main','staging');
+    writeFileSync(path.join(root,'staging-only.txt'),'unrelated\n');
+    if (fault !== 'recover-ready') writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('status: ready','status: paused'));
+    if (fault === 'recover-ambiguous-link') writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace("pull/91']","pull/91', 'https://github.com/example/repo/pull/92']"));
+    git('add',wi,'staging-only.txt'); git('commit','-m','stage linked WI'); git('branch','-f','staging');
+    git('branch','other-target','staging');
+    if (fault === 'recover-rename') git('mv','staging-only.txt','renamed.txt');
+    writeFileSync(path.join(root,record),evidence); git('add',record);
+  }
   const extraInput = fault === 'gitlink' ? 'module' : 'dependency.txt';
   let replacement: string | undefined;
   if (fault === 'gitlink') {
@@ -111,6 +125,13 @@ function project(pr?: string, fault = '') {
   git('commit','-m','feature');
   if (fault.startsWith('omitted-alias')) git('sparse-checkout','set','--no-cone','/*',`!/${inherited}`);
   if (fault === 'omitted-record') git('sparse-checkout','set','--no-cone','/*',`!/${record}`);
+  if (fault === 'recover-stale-base') git('branch','-f','staging',git('commit-tree','staging^{tree}','-p','staging','-m','advance target'));
+  if (fault === 'recover-ambiguous-base') {
+    const sibling = git('commit-tree','HEAD^{tree}','-p','staging','-m','sibling');
+    const target = git('commit-tree','staging^{tree}','-p','HEAD','-p',sibling,'-m','target merge');
+    git('reset','--soft',git('commit-tree','HEAD^{tree}','-p',sibling,'-p','HEAD','-m','source merge'));
+    git('branch','-f','staging',target);
+  }
   const repo = { id: 19, full_name: 'example/repo' }, url = 'https://github.com/example/repo/pull/91';
   const meta = {id:77,number:91,state:'open',html_url:url,head:{ref:'feature/123',sha:git('rev-parse','HEAD'),repo},base:{ref:'staging',sha:git('rev-parse','staging'),repo}};
   const remote = path.join(root,'.git','fixture.git'); git('clone','--bare',root,remote);
@@ -119,6 +140,10 @@ function project(pr?: string, fault = '') {
     const fs=require('node:fs'), write=fs.promises.writeFile, fault=${JSON.stringify(fault)};
     fs.promises.writeFile=async (file,...args)=>{
       await write(file,...args);
+      if(fault==='recover-terminal-drift' && file===require('node:path').resolve(${JSON.stringify(wi)})) {
+        fs.writeFileSync('unexpected.txt','concurrent work');
+        fs.appendFileSync(file,'concurrent edit\\n');
+      }
       if(file===require('node:path').resolve(${JSON.stringify(record)}) && args[1]?.flag==='wx') {
         if(fault==='link-move') fs.renameSync(${JSON.stringify(wi)},'backlog/moved.md');
         if(fault==='link-edit') fs.appendFileSync(${JSON.stringify(wi)},'concurrent edit\\n');
@@ -129,7 +154,12 @@ function project(pr?: string, fault = '') {
       if(!args.includes('repos/example/repo/pulls/91')) throw Error('Unexpected provider request');
       calls++; if(${JSON.stringify(fault)}==='fork') meta.head.repo={id:30,full_name:'other/repo'};
       if(${JSON.stringify(fault)}==='stale') meta.head.sha='0'.repeat(40);
-      if(${JSON.stringify(fault)}==='offline') throw Error('offline');
+      if(fault==='offline' || fault==='recover-missing') throw Error('offline');
+      if(fault==='recover-retarget' && calls>1) meta.base.ref='other-target';
+      if(fault==='recover-moved-base' && calls>1) {
+        meta.base.sha=exec('git',['rev-parse','main'],opts).trim();
+        exec('git',['--git-dir',${JSON.stringify(remote)},'update-ref','refs/heads/staging',meta.base.sha],opts);
+      }
       if(${JSON.stringify(fault)}.startsWith('retarget') && calls>1) meta.base.ref='main';
       return JSON.stringify(meta);
     } if(bin==='git' && (args.includes('fetch') || args.includes('ls-remote'))) args=args.map(a=>a==='origin'?${JSON.stringify(remote)}:a);
@@ -141,11 +171,65 @@ function project(pr?: string, fault = '') {
       if(${JSON.stringify(fault)}==='record-root-change') fs.writeFileSync('.doc-vader/backlog-consumer.json', JSON.stringify({roots:{records:'elsewhere'}}));
     }
     return result; };require('node:module').syncBuiltinESMExports();`);
+  if (recovery) {
+    const store = openRuntimeSqliteStore({rootDir:root});
+    try {
+      const created_at = '2020-01-01T00:00:00.000Z';
+      store.insertClaim({schema_version:'runtime-entity/v1',claim_token:'fixture',target_type:'task',target_id:'wi-123',holder:'interrupted',created_at,expires_at:'2020-01-02T00:00:00.000Z'});
+      store.insertScopeLock({schema_version:'runtime-entity/v1',claim_token:'fixture',scope_ref:'wi:123',lock_mode:'execute',policy_name:'ExecuteLockPolicy',acquired_at:created_at,updated_at:created_at,lifecycle_state:'active'});
+      store.insertExecutionLogEntry({schema_version:'runtime-entity/v1',claim_token:'fixture',target_type:'task',target_id:'wi-123',state:'halted',reason:'blocked',created_at:new Date().toISOString(),detail:{code:'x-fixture-halted'}});
+    } finally { store.close(); }
+    return {root,git,run,token:'fixture'};
+  }
   const claim = run('work','claim','wi-123','--json'); expect(claim.status,claim.stderr).toBe(0);
   const token = JSON.parse(claim.stdout).claimToken;
   const locks = run('lock','create','--claim',token,wi,record,...(fault === 'local-wi' ? ['feature.txt'] : []),...(collision ? ['backlog/001-other.md'] : []),'--json'); expect(locks.status,locks.stderr).toBe(0);
   return {root,git,run,token};
 }
+it.each(['staging','ready'])('recovers using only published staging inputs and the mandatory inherited WI: %s', {timeout:30_000}, mode => {
+  const {run}=project('https://github.com/example/repo/pull/91',`recover-${mode}`);
+  const args=['work','recover','wi-123','--branch','feature/123','--json'];
+  const dry=run(...args,'--dry-run'); expect(dry.status,dry.stderr).toBe(0);
+  expect(JSON.parse(dry.stdout).plannedInitialLockPaths.sort()).toEqual([wi,record]);
+  const real=run(...args); expect(real.status,real.stderr).toBe(0);
+  expect(JSON.parse(real.stdout)).toMatchObject({executionLogEntry:{state:'completed'},transition:{frontmatter:{status:'ready'}}});
+});
+it('halts on unexpected terminal changes without a second unaudited WI write', {timeout:30_000}, () => {
+  const {run,root}=project('https://github.com/example/repo/pull/91','recover-terminal-drift');
+  const result=run('work','recover','wi-123','--json');
+  expect(result.status,result.stderr).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED');
+  expect(readFileSync(path.join(root,wi),'utf8').match(/concurrent edit/g)).toHaveLength(1);
+});
+it('plans both sides of a published rename but refuses to write the WI under rename policy', {timeout:30_000}, () => {
+  const {run,root}=project('https://github.com/example/repo/pull/91','recover-rename');
+  const before=readFileSync(path.join(root,wi));
+  const args=['work','recover','wi-123','--json'];
+  const preview=run(...args,'--dry-run'); expect(preview.status,preview.stderr).toBe(0);
+  expect(JSON.parse(preview.stdout).plannedInitialLockPaths.sort()).toEqual([wi,record,'renamed.txt','staging-only.txt']);
+  const write=run(...args); expect(write.status,write.stderr).toBe(1);
+  expect(readFileSync(path.join(root,wi))).toEqual(before);
+});
+it.each(['wrong-branch','requested-branch','moved-base','retarget','stale-base','missing','ambiguous-link','ambiguous-base','dirty','removed-link','moved-wi'])('linked recovery refuses %s before force, reclaim or writes', {timeout:30_000}, fault => {
+  const {root,git,run}=project('https://github.com/example/repo/pull/91',`recover-${fault}`);
+  const selected = fault === 'moved-wi' ? 'backlog/123-moved.md' : wi;
+  if (fault === 'moved-wi') git('mv',wi,selected);
+  const target = path.join(root,selected);
+  if (fault === 'wrong-branch') git('switch','-c','same-commit-different-source');
+  if (fault === 'dirty') { writeFileSync(path.join(root,record),'local'); git('add',record); }
+  if (fault === 'removed-link' || fault === 'moved-wi') writeFileSync(target,readFileSync(target,'utf8').replace(/  pull_requests:.+\n/,''));
+  const state = () => {
+    const store=openRuntimeSqliteStore({rootDir:root});
+    try { return [store.listClaims(),store.listLocks(),store.listScopeLocks(),store.listExecutionLogEntries(),readFileSync(target),readFileSync(path.join(root,record)),git('status','--porcelain'),existsSync(path.join(root,'.doc-vader/runtime/recovery-checkpoints'))]; }
+    finally { store.close(); }
+  };
+  const before=state();
+  for (const extra of [['--dry-run'],[]]) {
+    const result=run('work','recover','wi-123','--force','reconcile','--json',...(fault==='requested-branch'?['--branch','not-published']:[]),...extra);
+    expect(result.status,result.stderr).toBe(1); expect(state()).toEqual(before);
+    if (fault === 'moved-base') git('--git-dir=.git/fixture.git','update-ref','refs/heads/staging',git('rev-parse','staging'));
+  }
+});
 it('fails closed before evidence writes if local edits drift from the provider head', { timeout: 30_000 }, () => {
   const { root,run,token } = project('https://github.com/example/repo/pull/91');
   const target = path.join(root,wi), dirty = readFileSync(target,'utf8')+'uncommitted\n'; writeFileSync(target,dirty);

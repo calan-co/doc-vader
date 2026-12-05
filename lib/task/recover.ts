@@ -14,6 +14,7 @@ import {
   transitionWorkItem,
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
+import { auditPullRequestScope, hasRecoveryPrLink, pinRecoveryPullRequest } from "../work/pull-request-scope.js";
 import { TaskCommandError } from "./errors.js";
 import { loadTaskModel } from "./model.js";
 import {
@@ -504,30 +505,32 @@ export async function recoverTaskClaim(
     );
   }
 
-  const branchPaths = collectBranchDiffPaths(rootDir)
-    .filter((entry) => !isRuntimeInternalPath(entry))
-    .map((entry) => asRelativeRepoPath(rootDir, entry));
-  const dirtyLockPaths =
-    recoverableReadyRuntimeState && !options.force
-      ? []
-      : changedPaths.map((entry) => asRelativeRepoPath(rootDir, entry.path));
-  const initialLockPaths = [
-    ...new Set([
-      asRelativeRepoPath(rootDir, task.filePath),
-      ...branchPaths,
-      ...dirtyLockPaths,
-    ]),
-  ];
+  const candidateBytes = await fs.readFile(path.resolve(rootDir, task.filePath));
+  const target = {root: rootDir, taskId: task.id, workItem: task.filePath, candidateBytes};
+  const pinned = hasRecoveryPrLink(target) ? pinRecoveryPullRequest(target) : undefined;
+  if (pinned && gitState.resumeBlockedReasons.length) {
+    throw new TaskCommandError('WORK_PR_SCOPE_INVALID', 'Recovery checkout does not match the published source or is mid-operation.');
+  }
+  // Only unlinked recovery may derive locks from default-branch history or local edits.
+  const initialLockPaths = [...new Set(pinned ? [...pinned.outputs, ...pinned.inputs] : [
+    asRelativeRepoPath(rootDir, task.filePath),
+    ...collectBranchDiffPaths(rootDir)
+      .filter(entry => !isRuntimeInternalPath(entry))
+      .map(entry => asRelativeRepoPath(rootDir, entry)),
+    ...(recoverableReadyRuntimeState && !options.force ? [] : changedPaths.map(entry => asRelativeRepoPath(rootDir, entry.path))),
+  ])];
 
+  const nextState = { rootDir, consumerConfig, id: task.id, status: 'ready', statusReason: 'recoverable' };
+  const preview = () => transitionWorkItem({...nextState, dryRun: true});
+  const transition = (options.dryRun || pinned) ? await preview() : undefined;
+  if (pinned) {
+    if (transition?.filePath !== path.resolve(rootDir, task.filePath)) {
+      throw new TaskCommandError('WORK_PR_SCOPE_INVALID', 'Transition would write outside the pinned outputs.');
+    }
+    // Compare provider, remote and checkout again at the preview/reclaim boundary.
+    pinRecoveryPullRequest(target, pinned);
+  }
   if (options.dryRun) {
-    const transition = await transitionWorkItem({
-      rootDir,
-      consumerConfig,
-      id: task.id,
-      status: "ready",
-      statusReason: "recoverable",
-      dryRun: true,
-    });
     return {
       taskId: task.id,
       dryRun: true,
@@ -538,7 +541,7 @@ export async function recoverTaskClaim(
       ...(gitState.resumeWarnings.length > 0
         ? { warnings: gitState.resumeWarnings }
         : {}),
-      ...(options.force === "reconcile"
+      ...(!pinned && options.force === "reconcile"
         ? {
             plannedCheckpoint: {
               mode: options.force,
@@ -553,7 +556,7 @@ export async function recoverTaskClaim(
     rootDir,
     taskId: task.id,
     holder: normalizeHolder(options.holder),
-    branch: options.branch,
+    branch: pinned?.source ?? options.branch,
     worktree: options.worktree,
     now,
     ttlMinutes: options.ttlMinutes ?? DEFAULT_TTL_MINUTES,
@@ -561,7 +564,7 @@ export async function recoverTaskClaim(
 
   const store = openRuntimeSqliteStore({ rootDir });
   try {
-    const reclaimed = store.reclaimExpiredRuntimeClaimForRecovery(
+    store.reclaimExpiredRuntimeClaimForRecovery(
       "task",
       task.id,
     );
@@ -584,7 +587,7 @@ export async function recoverTaskClaim(
 
     let checkpoint: RecoverTaskClaimCheckpoint | undefined;
     try {
-      if (options.force) {
+      if (options.force && !pinned) {
         checkpoint = await prepareRecoveryCheckpoint({
           rootDir,
           taskId: task.id,
@@ -595,36 +598,33 @@ export async function recoverTaskClaim(
         restoreDirtyPaths(rootDir, changedPaths);
       }
 
-      await transitionWorkItem({
-        rootDir,
-        consumerConfig,
-        id: task.id,
-        status: "ready",
-        statusReason: "recoverable",
-        dryRun: true,
-      });
-
+      if (!pinned) await preview();
       const transitioned = await transitionWorkItem({
-        rootDir,
-        consumerConfig,
-        id: task.id,
-        status: "ready",
-        statusReason: "recoverable",
+        ...nextState,
+        verifyBeforeWrite: pinned ? filePath => {
+          if (filePath !== transition?.filePath) throw new TaskCommandError('WORK_PR_SCOPE_INVALID', 'Recovery output changed');
+          auditPullRequestScope({...target, claimId: claimResult.claimToken}, pinned);
+        } : undefined,
       });
 
-      const audit =
-        recoverableReadyRuntimeState && !options.force
+      const legacyReady = !pinned && recoverableReadyRuntimeState && !options.force;
+      const audit = legacyReady
           ? store.auditClaimedPaths(claimResult.claimToken, [task.filePath])
           : runRuntimeClaimCoverageAudit({
               rootDir,
               taskId: task.id,
-              requiredPaths: [task.filePath],
+              requiredPaths: pinned ? initialLockPaths : [task.filePath],
+              mergeTargetRef: pinned?.base,
             });
-      const auditPassed =
-        recoverableReadyRuntimeState && !options.force
+      const auditPassed = legacyReady
           ? audit.diagnostics.length === 0 && audit.renameDiagnostics.length === 0
           : audit.passed;
-      if (!auditPassed) {
+      const scopeChanged = pinned && (
+        audit.headSha !== pinned.head || audit.headRef !== pinned.source ||
+        audit.claim?.claim_token !== claimResult.claimToken ||
+        audit.changedPaths.some(file => !initialLockPaths.includes(file))
+      );
+      if (!auditPassed || scopeChanged) {
         throw new TaskCommandError(
           "TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED",
           `Task '${task.id}' recovery failed the changed-file lock audit.`,
@@ -651,7 +651,8 @@ export async function recoverTaskClaim(
       };
     } catch (error) {
       try {
-        await transitionWorkItem({
+        // Never re-resolve and overwrite a linked output after its audit failed.
+        if (!pinned) await transitionWorkItem({
           rootDir,
           consumerConfig,
           id: task.id,
