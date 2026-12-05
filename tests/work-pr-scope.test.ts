@@ -99,7 +99,8 @@ function project(pr?: string, fault = '') {
     git('add',wi,'staging-only.txt'); git('commit','-m','stage linked WI'); git('branch','-f','staging');
     git('branch','other-target','staging');
     if (fault === 'recover-rename') git('mv','staging-only.txt','renamed.txt');
-    writeFileSync(path.join(root,record),evidence); git('add',record);
+    if (fault.includes('eol-')) writeFileSync(path.join(root,'.git/info/attributes'),`${record} text\n`);
+    writeFileSync(path.join(root,record),fault.endsWith('crlf-to-lf') ? evidence.replaceAll('\n','\r\n') : evidence); git('add',record);
   }
   const extraInput = fault === 'gitlink' ? 'module' : 'dependency.txt';
   let replacement: string | undefined;
@@ -144,7 +145,11 @@ function project(pr?: string, fault = '') {
         const victim = fault.includes('input') ? ${JSON.stringify(record)} : file;
         if(fault.endsWith('extra-edit')) fs.writeFileSync('unexpected.txt','concurrent work');
         if(fault.endsWith('hidden-edit')) exec('git',['update-index','--assume-unchanged',victim]);
-        if(fault.endsWith('delete')) fs.unlinkSync(victim);
+        if(fault.includes('eol-')) {
+          fs.writeFileSync(victim,fs.readFileSync(victim,'utf8').replace(/\\r?\\n/g,fault.endsWith('to-crlf')?'\\r\\n':'\\n'));
+          exec('git',['add','--',victim],{stdio:'ignore'}); // Same normalized blob, refreshed index stat.
+        }
+        else if(fault.endsWith('delete')) fs.unlinkSync(victim);
         else fs.appendFileSync(victim,'concurrent edit\\n');
       }
       if(file===require('node:path').resolve(${JSON.stringify(record)}) && args[1]?.flag==='wx') {
@@ -205,6 +210,26 @@ it.each(['wi-edit','wi-delete','input-edit','input-delete','input-hidden-edit','
   const victim = path.join(root,fault.startsWith('input-') ? record : wi);
   if (fault.endsWith('delete')) expect(existsSync(victim)).toBe(false);
   else expect(readFileSync(victim,'utf8').match(/concurrent edit/g)).toHaveLength(1);
+  const store = openRuntimeSqliteStore({rootDir:root});
+  try { expect(store.listExecutionLogEntries().map(entry => entry.state)).not.toContain('completed'); }
+  finally { store.close(); }
+});
+it('accepts an unchanged CRLF checkout of an LF input blob', {timeout:30_000}, () => {
+  const {root,run,git}=project('https://github.com/example/repo/pull/91','recover-eol-crlf-to-lf');
+  const before = readFileSync(path.join(root,record));
+  expect(before.includes('\r\n')).toBe(true); expect(git('show',`HEAD:${record}`).includes('\r\n')).toBe(false);
+  const result = run('work','recover','wi-123','--json'); expect(result.status,result.stderr).toBe(0);
+  expect(readFileSync(path.join(root,record))).toEqual(before);
+});
+it.each(['lf-to-crlf','crlf-to-lf'])('refuses a Git-clean change in covered input bytes: %s', {timeout:30_000}, conversion => {
+  const {root,run,git}=project('https://github.com/example/repo/pull/91',`recover-terminal-input-eol-${conversion}`);
+  const victim = path.join(root,record), before = readFileSync(victim);
+  const result = run('work','recover','wi-123','--json');
+  expect(readFileSync(victim)).not.toEqual(before);
+  expect(git('status','--porcelain','--',record)).toBe('');
+  expect(git('diff','--exit-code','HEAD','--',record)).toBe('');
+  expect(result.status,result.stderr).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED');
   const store = openRuntimeSqliteStore({rootDir:root});
   try { expect(store.listExecutionLogEntries().map(entry => entry.state)).not.toContain('completed'); }
   finally { store.close(); }

@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, realpathSync, type Stats } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_WORKSPACE_DIRS, parseDocumentFrontmatter } from './projection.js';
 import { matchesItemIdentity } from './canonical-item.js';
@@ -204,9 +204,36 @@ function observableRecoveryPaths(root: string, scope: PullRequestScope): boolean
   return true;
 }
 
-// Locks permit a write; they don't prove the writer produced the intended bytes.
-export function matchesRecoveryOutput(root: string, scope: PullRequestScope, bytes: Buffer, before: Stats): boolean {
-  if (!observableRecoveryPaths(root,scope)) return false;
+type RecoveryScope = PullRequestScope & { rawInputs: string };
+
+// Sample raw checkout bytes, not Git's cleaned/normalized blobs. The WI is the
+// one intended write: its original and resulting bytes have independent checks.
+function rawInputDigest(root: string, scope: PullRequestScope): string {
+  const hash = createHash('sha256');
+  const base = realpathSync(root);
+  for (const input of scope.inputs) {
+    if (input === scope.outputs[0]) continue;
+    const file = path.join(base,input);
+    const entry = lstatSync(file,{throwIfNoEntry:false});
+    hash.update(input).update('\0');
+    if (!entry) { hash.update('absent\0'); continue; }
+    if (realpathSync(path.dirname(file)) !== path.dirname(file)) fail('Indirect recovery input path');
+    if (entry.isDirectory()) {
+      // A file replaced by a tree has no bytes of its own; the diff pins its children.
+      const published = readPinnedObject(root,'--literal-pathspecs','ls-tree','-z',scope.head,'--',input);
+      if (!published.toString().startsWith('040000 tree ')) fail('Cannot pin raw bytes of a non-file recovery input');
+      hash.update('tree\0'); continue;
+    }
+    const bytes = entry.isFile() ? readFileSync(file) : entry.isSymbolicLink() ? readlinkSync(file,{encoding:'buffer'}) : fail('Unsupported recovery input type');
+    hash.update(`${entry.isFile() ? 'file' : 'link'}:${bytes.length}:`).update(bytes);
+  }
+  return hash.digest('hex');
+}
+
+// Supported writers serialize via the active claim/path locks. This terminal
+// observation checks the result; it does not provide CAS against out-of-band writers.
+export function matchesRecoveryOutput(root: string, scope: RecoveryScope, bytes: Buffer, before: Stats): boolean {
+  if (!observableRecoveryPaths(root,scope) || rawInputDigest(root,scope) !== scope.rawInputs) return false;
   const [relative] = scope.outputs;
   const status = worktreeStatus(root);
   if (status.length && !status.equals(Buffer.from(` M ${relative}\0`))) return false;
@@ -216,12 +243,14 @@ export function matchesRecoveryOutput(root: string, scope: PullRequestScope, byt
     current.ino === before.ino && current.mode === before.mode && readFileSync(file).equals(bytes);
 }
 
-export function pinRecoveryPullRequest(target: ScopeTarget, expected?: PullRequestScope) {
+export function pinRecoveryPullRequest(target: ScopeTarget, expected?: RecoveryScope): RecoveryScope {
   const {receipt, mergeBase} = pinPullRequestScope(target, expected);
   if (mergeBase !== receipt.base) fail('Published head is not fresh against the PR base');
   if (!observableRecoveryPaths(target.root,receipt)) fail('Cannot verify the recovery paths against the published tree');
+  const rawInputs = rawInputDigest(target.root,receipt);
+  if (expected && rawInputs !== expected.rawInputs) fail('Raw recovery input bytes changed during planning');
   assertClean(target.root);
-  return receipt;
+  return {...receipt, rawInputs};
 }
 
 export function auditPullRequestScope(options: ScopeTarget & {claimId: string}, expected?: PullRequestScope): PullRequestScope {
