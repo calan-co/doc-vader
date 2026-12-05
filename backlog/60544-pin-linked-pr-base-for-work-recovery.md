@@ -5,8 +5,8 @@ title: Pin linked PR base for Work recovery
 type: work-item
 subtype: bug
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 priority: high
 links:
   evidence:
@@ -30,6 +30,20 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60544
+    at: '2026-12-05T07:08:48.339Z'
+    before_sha256: e95eb1db1ad0c935dff4e51b0d5462b149e139797319d73269838c85e558dcdf
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: a0c57659dd29c62cee3916687104037438a0d8f9e7026c904c8ad9030b0ba606
 ---
 
 ## Goal
