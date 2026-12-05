@@ -1,21 +1,23 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60541'
-title: 'Author schema-aware Work Item metadata'
-subtype: 'feature'
-priority: 'high'
-tags:
-  - 'work-management'
-  - 'afk'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60541
+title: Author schema-aware Work Item metadata
+type: work-item
+subtype: feature
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
 links:
   reference:
     - '[[work-package-store-contract]]'
     - '[[60539-set-canonical-work-item-state]]'
+  evidence:
+    - '[[record-20261205-054836-60541]]'
+tags:
+  - work-management
+  - afk
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal
