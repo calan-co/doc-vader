@@ -1,17 +1,31 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60545'
-title: 'Split the serial Markdown audit cases within the Node 22 test budget'
-subtype: 'bug'
-priority: 'high'
+type: work-item
+$schema: schemas/work-management/frontmatter/work-item.json
+$content_schema: schemas/work-management/content/work-item.json
+lifecycle: active
+status: ready
+status_reason: prioritized
+id: wi-60545
+title: Split the serial Markdown audit cases within the Node 22 test budget
+subtype: bug
+priority: high
 links:
   pull_requests:
-    - 'https://github.com/calan-co/doc-vader/pull/146'
+    - https://github.com/calan-co/doc-vader/pull/146
+transition_receipts:
+  - item: wi:60545
+    at: '2026-12-06T07:15:15.935Z'
+    before_sha256: 09d1a6c942f07fc288e09009459dfef038f2bd9b436f3b5553ab502a7bb6d31f
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
