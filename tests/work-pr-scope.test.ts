@@ -410,6 +410,11 @@ it.each(['lint-complete','failed-complete','fenced-complete','scan-complete'])('
     const noEvidence=matter.stringify(content,data);
     lint(noEvidence,false);
     lint(noEvidence+'\n'+auditNote+'\n',true);
+    const definition='[report]: backlog/audit/auditing-backlog-report.json';
+    for (const indent of ['', '  ', '    ']) lint(`${noEvidence}\n${auditNote}\n\n${indent}${definition}\n`,true);
+    lint(`${noEvidence}\n- ${definition}\n\n  ${auditNote.slice(2)}\n`,true);
+    lint(`${noEvidence}\n${auditNote}\n\n  ${definition}\n\n## Evidence\n\n[See report][report]\n`,false);
+    lint(`${noEvidence}\n${auditNote.replace('- ', '* ')}\n\n  ${definition}\n`,false);
     lint(noEvidence+'\n```\n'+auditNote+'\n```\n',false);
   } else {
     lint(terminal,true);

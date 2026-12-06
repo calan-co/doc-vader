@@ -974,8 +974,14 @@ function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invali
       if (node.type === 'definition') continue; // Declarations are not claims or visible siblings.
       const introduced = label;
       label = false;
-      if (node.type === 'listItem' && depth === 1 && node.position?.start.column === 1 &&
-          pattern.test(body.slice(node.position.start.offset,node.position.end.offset))) { valid = true; continue; }
+      if (node.type === 'listItem' && depth === 1 && node.position?.start.column === 1) {
+        const visible = node.children.filter(child => child.type !== 'definition');
+        if (visible.length === 1 && visible[0].type === 'paragraph' && visible[0].position) {
+          const marker = body.slice(node.position.start.offset, node.children[0].position?.start.offset);
+          const note = body.slice(visible[0].position.start.offset, visible[0].position.end.offset);
+          if (pattern.test(marker + note)) { valid = true; continue; }
+        }
+      }
       if (node.type === 'list' || node.type === 'listItem' || node.type === 'blockquote') {
         if (!claimsValid(node.children, inherited || section !== undefined || introduced, depth + 1)) return false;
       } else if (node.type === 'paragraph' || node.type === 'heading') {
