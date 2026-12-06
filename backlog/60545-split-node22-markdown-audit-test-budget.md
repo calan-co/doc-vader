@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-06'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/146
@@ -81,7 +82,6 @@ transition_receipts:
       outputs:
         - backlog/60545-split-node22-markdown-audit-test-budget.md
       digest: 5ede2c54d11b93af8b72dad6669a3376ea72eca3b54c000201b33aa6c6d5c641
-completed_date: '2026-12-06'
 ---
 
 ## Goal
