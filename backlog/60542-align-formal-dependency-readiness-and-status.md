@@ -5,8 +5,8 @@ title: Align formal dependency readiness and status
 type: work-item
 subtype: bug
 lifecycle: active
-status: running
-status_reason: implementation
+status: ready
+status_reason: recoverable
 priority: high
 links:
   pull_requests:
