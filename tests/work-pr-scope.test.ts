@@ -498,6 +498,7 @@ it('detects contiguous rendered audit paths without joining across links, images
     ['## Evidence\n\nbacklog/[audit](record-ci.md)/auditing-backlog-report.json',true],
     ['## Evidence\n\nbacklog/[other][ref]audit/auditing-backlog-report.json\n\n[ref]: record-ci.md',true],
     ['## Evidence\n\nbacklog/![plot](chart.png)audit/auditing-backlog-report.json',true],
+    ['Details  \nEvidence: backlog/audit/auditing-backlog-report.json',false],
     ['## Evidence\n\nbacklog/  \naudit/auditing-backlog-report.json',true],
   ]);
 });

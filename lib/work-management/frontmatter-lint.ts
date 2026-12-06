@@ -994,6 +994,7 @@ function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invali
           }
           if (part === node || part.type === 'emphasis' || part.type === 'strong' || part.type === 'delete') return;
           nonLinkText += '\n'; // Links, images, breaks and other nodes separate literal path fragments.
+          if (part.type === 'break') text += '\n';
           if (part.type === 'image' || part.type === 'imageReference') text += part.alt ?? '';
           if (part.type === 'link' || part.type === 'image') audit ||= part.url.includes(location);
           else if (part.type === 'linkReference' || part.type === 'imageReference') audit ||= definitions.get(part.identifier)?.includes(location) === true;
