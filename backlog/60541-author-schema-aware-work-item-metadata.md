@@ -5,8 +5,8 @@ title: Author schema-aware Work Item metadata
 type: work-item
 subtype: feature
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 priority: high
 links:
   reference:
@@ -32,6 +32,20 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60541
+    at: '2026-12-06T10:30:21.752Z'
+    before_sha256: 73cc9501f3e7ee936c1f66b75787db6c44579e22edf6757249241d007fa4319b
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: cf6f2a3d793e71c9b8f9625eb10a125656131964acb00f88bfdd987084b9d3b4
 ---
 
 ## Goal
