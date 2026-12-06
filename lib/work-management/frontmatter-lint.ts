@@ -985,17 +985,20 @@ function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invali
       if (node.type === 'list' || node.type === 'listItem' || node.type === 'blockquote') {
         if (!claimsValid(node.children, inherited || section !== undefined || introduced, depth + 1)) return false;
       } else if (node.type === 'paragraph' || node.type === 'heading') {
-        let text = '', audit = false;
-        // mdast decodes Markdown escapes. For a link, its destination (not its label or ID) names the evidence.
+        let text = '', nonLinkText = '', audit = false;
         visitParents(node, (part, parents) => {
+          if (part.type === 'text' || part.type === 'inlineCode') {
+            text += part.value;
+            if (!parents.some(p => p.type === 'link' || p.type === 'linkReference')) nonLinkText += part.value;
+            return;
+          }
+          if (part === node || part.type === 'emphasis' || part.type === 'strong' || part.type === 'delete') return;
+          nonLinkText += '\n'; // Links, images, breaks and other nodes separate literal path fragments.
           if (part.type === 'image' || part.type === 'imageReference') text += part.alt ?? '';
           if (part.type === 'link' || part.type === 'image') audit ||= part.url.includes(location);
           else if (part.type === 'linkReference' || part.type === 'imageReference') audit ||= definitions.get(part.identifier)?.includes(location) === true;
-          else if (part.type === 'text' || part.type === 'inlineCode') {
-            text += part.value;
-            if (!parents.some(p => p.type === 'link' || p.type === 'linkReference')) audit ||= part.value.includes(location);
-          }
         });
+        audit ||= nonLinkText.includes(location);
         if (node.type === 'heading') {
           if (section !== undefined && node.depth <= section) section = undefined;
           if (claim.test(text)) section ??= node.depth;

@@ -446,14 +446,24 @@ it('does not authorize a terminal receipt using a later local-only policy rule',
   expect(refused.stderr).toContain('[error] /body: Work item is terminal');
 });
 
-it('does not let a passing Record mask an explicit Markdown audit claim', {timeout:30_000}, () => {
+function checkMarkdownClaims(cases: readonly (readonly [string,boolean])[]) {
   const {root,git,run,token}=project('https://github.com/example/repo/pull/91','lint-complete');
   git('update-ref','refs/remotes/origin/feature/123','HEAD'); git('update-ref','refs/remotes/origin/staging','staging');
   const done=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
   expect(done.status,done.stderr).toBe(0);
-  const file=path.join(root,wi), terminal=readFileSync(file,'utf8'), audit='backlog/audit/auditing-backlog-report.json';
+  const file=path.join(root,wi), terminal=readFileSync(file,'utf8');
   git('add',wi); git('commit','-m','canonical terminal write');
-  for (const [claim,valid] of [
+  for (const [claim,valid] of cases) {
+    writeFileSync(file,terminal+'\n'+claim+'\n');
+    const result=run('work-management','lint-frontmatter',wi);
+    expect.soft(result.status,claim).toBe(valid ? 0 : 1);
+    if (!valid) expect.soft(result.stderr,claim).toContain('[error] /body: Work item is terminal');
+  }
+}
+
+it('does not let a passing Record mask an explicit Markdown audit claim', {timeout:30_000}, () => {
+  const audit='backlog/audit/auditing-backlog-report.json';
+  checkMarkdownClaims([
     [`## Evidence: ${audit}`,false],
     [`> - Evidence: ${audit}`,false],
     [`## Evidence\n\n- ${audit}`,false],
@@ -478,12 +488,18 @@ it('does not let a passing Record mask an explicit Markdown audit claim', {timeo
     [`> We discussed completion evidence.\n>\n> ${audit}`,true],
     [`Completion evidence:\n\n- See the linked Record.\n\n> Historical location: ${audit}`,true],
     [`\`\`\`md\n## Evidence: ${audit}\n\`\`\``,true],
-  ] as const) {
-    writeFileSync(file,terminal+'\n'+claim+'\n');
-    const result=run('work-management','lint-frontmatter',wi);
-    expect.soft(result.status,claim).toBe(valid ? 0 : 1);
-    if (!valid) expect.soft(result.stderr,claim).toContain('[error] /body: Work item is terminal');
-  }
+  ]);
+});
+
+it('detects contiguous rendered audit paths without joining across links, images or breaks', {timeout:30_000}, () => {
+  checkMarkdownClaims([
+    ['## Evidence\n\nbacklog/*audit*/auditing-backlog-report.json',false],
+    ['## Evidence\n\n`backlog/`**audit**/auditing-backlog-report.json',false],
+    ['## Evidence\n\nbacklog/[audit](record-ci.md)/auditing-backlog-report.json',true],
+    ['## Evidence\n\nbacklog/[other][ref]audit/auditing-backlog-report.json\n\n[ref]: record-ci.md',true],
+    ['## Evidence\n\nbacklog/![plot](chart.png)audit/auditing-backlog-report.json',true],
+    ['## Evidence\n\nbacklog/  \naudit/auditing-backlog-report.json',true],
+  ]);
 });
 
 it.each(['ordinary input.txt','bad\\name','bad\tname','bad\uFFFDname'])('applies the writer’s published diff-path grammar during receipt replay: %j', {timeout:30_000}, input => {
