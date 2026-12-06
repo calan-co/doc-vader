@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-06'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/138
@@ -101,7 +102,6 @@ transition_receipts:
       outputs:
         - backlog/60542-align-formal-dependency-readiness-and-status.md
       digest: 3cd36190cc7477ea51442b2b8df508a9ad52ee2f29814ca82e2e42978e447049
-completed_date: '2026-12-06'
 ---
 
 ## Goal
