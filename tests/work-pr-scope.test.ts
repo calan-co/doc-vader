@@ -23,7 +23,11 @@ function project(pr?: string, fault = '') {
   git('init','-b','staging'); git('config','user.name','Fixture'); git('config','user.email','fixture@example.org');
   const subjects = fault === 'notes-complete' ? '## Subject References\n\n- wi-other\n\n## Notes\n\n- wi-123' :
     fault === 'example-complete' ? '## Subject References\n\n```text\n- wi-123\n```' : '## Subject References\n\n- wi-123';
-  const lintFixture = ['lint-complete','failed-complete','fenced-complete','scan-complete'].includes(fault);
+  const lintFixture = ['lint-complete','lint-policy-complete','failed-complete','fenced-complete','scan-complete'].includes(fault);
+  if (fault === 'lint-policy-complete') {
+    mkdirSync(path.join(root,path.dirname(profilePath)),{recursive:true});
+    writeFileSync(path.join(root,profilePath),readFileSync(profilePath)); git('add',profilePath);
+  }
   const outcome = fault === 'failed-complete' ? 'fail' : fault === 'fenced-complete' ? '```\npass\n```' : 'pass';
   const evidence = `---\ntype: record\nid: record:ci\n${lintFixture ? `subtype: ${fault === 'scan-complete' ? 'scan' : 'test-result'}\n` : ''}---\n${subjects}\n${lintFixture ? `\n## Outcome\n\n${outcome}\n` : ''}`;
   writeFileSync(path.join(root,'.gitignore'), '.doc-vader/runtime/\n' + (fault === 'ignored-complete' ? `${record}\n` : ''));
@@ -409,6 +413,72 @@ it.each(['lint-complete','failed-complete','fenced-complete','scan-complete'])('
     lint(terminal+'\nEvidence: backlog/audit/auditing-backlog-report.json\n',false);
     git('update-ref','refs/remotes/origin/feature/123','staging');
     lint(terminal,false);
+  }
+});
+
+it('does not authorize a terminal receipt using a later local-only policy rule', {timeout:30_000}, () => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91','lint-policy-complete');
+  git('update-ref','refs/remotes/origin/feature/123','HEAD'); git('update-ref','refs/remotes/origin/staging','staging');
+  const done=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(done.status,done.stderr).toBe(0);
+  const lint=()=>run('work-management','lint-frontmatter',wi);
+  expect(lint().status).toBe(0);
+  const file=path.join(root,wi), original=readFileSync(file,'utf8'), rule=JSON.parse(done.stdout).receipt.rule;
+  const policy=path.join(root,profilePath), modified=JSON.parse(readFileSync(policy,'utf8'));
+  modified.transitions.rules.find((r: {id:string}) => r.id===rule).id='local-only-terminal';
+  writeFileSync(policy,JSON.stringify(modified));
+  writeFileSync(file,original.replace(`rule: ${rule}`, 'rule: local-only-terminal'));
+  const refused=lint();
+  expect(refused.status,refused.stdout).toBe(1);
+  expect(refused.stderr).toContain('[error] /body: Work item is terminal');
+});
+
+it('does not let a passing Record mask an explicit Markdown audit claim', {timeout:30_000}, () => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91','lint-complete');
+  git('update-ref','refs/remotes/origin/feature/123','HEAD'); git('update-ref','refs/remotes/origin/staging','staging');
+  const done=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(done.status,done.stderr).toBe(0);
+  const file=path.join(root,wi), terminal=readFileSync(file,'utf8'), audit='backlog/audit/auditing-backlog-report.json';
+  git('add',wi); git('commit','-m','canonical terminal write');
+  for (const [claim,valid] of [
+    [`## Evidence: ${audit}`,false],
+    [`> - Evidence: ${audit}`,false],
+    [`## Evidence\n\n- ${audit}`,false],
+    [`- Evidence:\n  - ${audit}`,false],
+    [`\`\`\`md\n## Evidence: ${audit}\n\`\`\``,true],
+  ] as const) {
+    writeFileSync(file,terminal+'\n'+claim+'\n');
+    const result=run('work-management','lint-frontmatter',wi);
+    expect.soft(result.status,claim).toBe(valid ? 0 : 1);
+    if (!valid) expect.soft(result.stderr,claim).toContain('[error] /body: Work item is terminal');
+  }
+});
+
+it.each(['unrelated','edited','reverted','merge-reverted','wrong-output','reordered-receipt'])('requires the first WI change since the pinned preimage to be the canonical write: %s', {timeout:30_000}, history => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91','lint-complete');
+  const file=path.join(root,wi), ready=readFileSync(file,'utf8');
+  git('update-ref','refs/remotes/origin/feature/123','HEAD'); git('update-ref','refs/remotes/origin/staging','staging');
+  const done=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(done.status,done.stderr).toBe(0);
+  const terminal=readFileSync(file,'utf8');
+  const edit=['edited','reverted','merge-reverted'].includes(history);
+  if (history==='merge-reverted') git('switch','-c','side');
+  writeFileSync(file,edit ? ready+'\nintervening edit\n' : ready);
+  git('add',wi); git('commit','--allow-empty','-m','intervening commit');
+  if (history.endsWith('reverted')) { writeFileSync(file,ready); git('add',wi); git('commit','-m','restore ready bytes'); }
+  if (history==='merge-reverted') { git('switch','feature/123'); git('merge','--no-ff','-m','merge side','side'); }
+  writeFileSync(file,history==='wrong-output' ? terminal+'\nextra bytes\n' : history==='reordered-receipt' ?
+    terminal.replace(/  - item: (wi:123)\n    at: ([^\n]+)/,'  - at: $2\n    item: $1') : terminal);
+  for (const committed of [false,true]) {
+    if (committed) { git('add',wi); git('commit','-m','terminal write'); }
+    const result=run('work-management','lint-frontmatter',wi);
+    expect.soft(result.status,result.stdout+result.stderr).toBe(history==='unrelated' ? 0 : 1);
+    if (history!=='unrelated') expect.soft(result.stderr).toContain('[error] /body: Work item is terminal');
+  }
+  if (history==='unrelated') {
+    git('switch','-c','ci-merge','staging'); git('merge','--no-ff','-m','check PR merge','feature/123');
+    const result=run('work-management','lint-frontmatter',wi);
+    expect(result.status,result.stdout+result.stderr).toBe(0);
   }
 });
 

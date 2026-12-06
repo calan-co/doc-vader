@@ -13,8 +13,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { remark } from "remark";
+import type { RootContent, ListItem } from "mdast";
 import { parseDocumentFrontmatter } from "../work/projection.js";
-import { pinnedBlob } from "../work/pull-request-scope.js";
+import { pinnedBlob, verifiedPolicyBlobs } from "../work/pull-request-scope.js";
 import { canonicalizeWorkItemScopeRef } from "../work/scope-ref.js";
 import yaml from "js-yaml";
 import { Ajv as LegacyAjv } from "ajv";
@@ -960,19 +961,29 @@ function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invali
   const location = "backlog/audit/auditing-backlog-report.json";
   let valid = false;
   if (body.includes(location)) {
-    const lines = body.split(/\r?\n/);
     const pattern = /^- \d{4}-\d{2}-\d{2}: Closed as \w+ with evidence in backlog\/audit\/auditing-backlog-report\.json\.$/;
-    for (const node of remark().parse(body).children) {
-      // Code examples and block quotes are not the author's closure note.
-      const entries = node.type === 'list' ? node.children : node.type === 'paragraph' ? [node] : [];
-      for (const entry of entries) {
-        if (!entry.position) continue;
-        const text = lines.slice(entry.position.start.line - 1, entry.position.end.line).join('\n');
-        if (!text.includes(location) || !/\bevidence\b|\bclosed as\b/i.test(text)) continue;
-        if (!pattern.test(text)) return 'invalid';
-        valid = true;
+    const claim = /\bevidence\b|\bclosed as\b/i;
+    function claimsValid(nodes: readonly (RootContent | ListItem)[], inherited: boolean, depth: number): boolean {
+      let section: number | undefined, label = false;
+      for (const node of nodes) {
+        const text = body.slice(node.position?.start.offset, node.position?.end.offset);
+        if (node.type === 'heading') {
+          if (section !== undefined && node.depth <= section) section = undefined;
+          if (claim.test(text)) section ??= node.depth;
+          label = false;
+        }
+        const inEvidence = inherited || section !== undefined || label;
+        if (node.type === 'listItem' && depth === 1 && node.position?.start.column === 1 && pattern.test(text)) { valid = true; continue; }
+        if (node.type === 'list' || node.type === 'listItem' || node.type === 'blockquote') {
+          if (!claimsValid(node.children, inEvidence, depth + 1)) return false;
+        } else if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'definition') {
+          if (text.includes(location) && (inEvidence || claim.test(text))) return false;
+          label = node.type === 'paragraph' && /^\W*evidence\W*$/i.test(text);
+        }
       }
+      return true;
     }
+    if (!claimsValid(remark().parse(body).children, false, 0)) return 'invalid';
   }
   if (valid) return 'valid';
   return Array.isArray(evidence) && evidence.some(ref => typeof ref === 'string' && ref.includes(location)) ? 'invalid' : 'absent';
@@ -998,8 +1009,53 @@ function passingTestBody(body: string, id: string): boolean {
   return outcomes === 1 && values === 1 && pass && subject;
 }
 
+// Bind the receipt to the first WI-path write, not just to an older reachable blob.
+function hasTerminalWrite(root: string, wi: string, head: string, bytes: Buffer, before: ReturnType<typeof parseFrontmatter>, receipt: ReturnType<typeof parseFrontmatter>, git: (...args: string[]) => string): boolean {
+  // Same serialization as work set: preserve the fence, line endings and body.
+  const raw = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(bytes);
+  const header = /^(\uFEFF?---(?:ya?ml)?[ \t]*(\r?\n))[\s\S]*?\r?\n(---[ \t]*(?:\r?\n|$))/i.exec(raw);
+  if (!header) return false;
+  const receipts = [...(before.transition_receipts ?? []),receipt];
+  const candidate = {...before,...receipt.to,completed_date:before.completed_date ?? receipt.at.slice(0,10),transition_receipts:receipts};
+  const output = Buffer.from(header[1] + yaml.dump(candidate,{noRefs:true,lineWidth:-1}).replaceAll('\n',header[2]) + header[3] + raw.slice(header[0].length));
+  const entry = (commit: string) => git('--literal-pathspecs','ls-tree','-z',commit,'--',wi);
+  const original = entry(head);
+  const oid = execFileSync('git',['--no-replace-objects','hash-object','--stdin'],{cwd:root,input:output,encoding:'utf8'}).trim();
+  const terminal = original.replace(/ blob [a-f0-9]{40}\t/, ` blob ${oid}\t`);
+  if (terminal === original) return false;
+
+  // A parent on either side of a merge may carry the first edit. Path-limited git log
+  // simplifies this history and can hide an edit followed by a revert.
+  const tip = git('rev-parse','HEAD').trim();
+  const pending = new Set([head]), written = new Set<string>();
+  const retainingReceipt = new Set([terminal]);
+  const history = git('rev-list','--ancestry-path','--reverse','--topo-order','--parents',`${head}..${tip}`);
+  for (const line of history.trim().split('\n').filter(Boolean)) {
+    const [commit,...parents] = line.split(' '), tree = entry(commit);
+    const fromPreimage = parents.some(p => pending.has(p));
+    const fromTerminal = parents.some(p => written.has(p));
+    if (!fromPreimage && !fromTerminal) return false;
+    if (fromPreimage && tree !== terminal) {
+      if (tree !== original || fromTerminal) return false;
+      pending.add(commit);
+    } else {
+      if (!retainingReceipt.has(tree)) {
+        const blob = pinnedBlob(root,commit,wi);
+        if (!blob) return false;
+        const {data} = parseDocumentFrontmatter(blob.toString(),true);
+        if (data.id !== before.id || !isDeepStrictEqual(data.transition_receipts?.slice(0,receipts.length),receipts)) return false;
+        retainingReceipt.add(tree);
+      }
+      written.add(commit);
+    }
+  }
+  if (written.has(tip)) return true;
+  const file = join(root,wi);
+  return pending.has(tip) && (Boolean(lstatSync(file).mode & 0o111) === original.startsWith('100755 ')) && readFileSync(file).equals(output);
+}
+
 // Replay the receipt using local Git objects and fetched origin refs, never a live claim or provider.
-function publishedTestEvidence(file: string, current: ReturnType<typeof parseFrontmatter>, profile: CompiledTransitionProfile): boolean {
+function publishedTestEvidence(file: string, current: ReturnType<typeof parseFrontmatter>): boolean {
   try {
     const root = process.cwd(), wi = toPosixPath(relative(root, file));
     const git = (...args: string[]) => execFileSync('git', ['--no-replace-objects', ...args], {cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe']});
@@ -1027,7 +1083,13 @@ function publishedTestEvidence(file: string, current: ReturnType<typeof parseFro
     const before = parseDocumentFrontmatter(bytes.toString(),true).data;
     const tuple = (fm: typeof current) => ({lifecycle:fm.lifecycle,status:fm.status,status_reason:fm.status_reason});
     if (before.type !== 'work-item' || before.id !== current.id || !isDeepStrictEqual(before.links,current.links) || !isDeepStrictEqual(before.transition_receipts ?? [],current.transition_receipts.slice(0,-1)) || !isDeepStrictEqual(r.from,tuple(before)) || !isDeepStrictEqual(r.to,tuple(current))) return false;
-    const edge = evaluateTransition(resolveStateVector(profile,before),resolveStateVector(profile,current),profile.transitions);
+    // Construct the writer's ordered receipt; the lint input cannot choose its own serialization.
+    const {item,at,before_sha256,category,rule,claim_sha256} = r;
+    const receipt = {item,at,before_sha256,category,rule,from:tuple(before),to:tuple(current),claim_sha256,
+      pr_scope:{pr,prId,repoId,source,head,target,base,inputs,outputs,digest:s.digest}};
+    if (!hasTerminalWrite(root,wi,head,bytes,before,receipt,git)) return false;
+    const profile = compilePinnedTransitionProfile(root,verifiedPolicyBlobs(root,head));
+    const edge = evaluateTransitionCore(resolveStateVector(profile,before),resolveStateVector(profile,{...before,...r.to}),profile.transitions);
     if (!edge.allowed || edge.matchedRuleId !== r.rule || !profile.transitions.rules.some(rule => rule.id === r.rule && rule.edgeCategory === 'terminal')) return false;
     const config = pinnedBlob(root,head,'.doc-vader/backlog-consumer.json');
     const records = (config && JSON.parse(config.toString()).roots?.records) ?? 'backlog/records';
@@ -1376,7 +1438,7 @@ export function validateFrontmatter(args = process.argv.slice(2)): boolean {
           }
 
           const legacy = legacyAuditEvidence(parseDocumentFrontmatter(content,true).content, frontmatter.links?.evidence);
-          if (legacy === "invalid" || (legacy === "absent" && !publishedTestEvidence(filePath,frontmatter,transitionProfile))) {
+          if (legacy === "invalid" || (legacy === "absent" && !publishedTestEvidence(filePath,frontmatter))) {
             diagnostics.push({
               code: "closed-missing-evidence-note",
               path: "/body",
