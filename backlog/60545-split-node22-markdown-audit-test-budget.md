@@ -1,19 +1,21 @@
 ---
-type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
-$content_schema: schemas/work-management/content/work-item.json
+id: wi-60545
+title: Split the serial Markdown audit cases within the Node 22 test budget
+type: work-item
+subtype: bug
 lifecycle: active
 status: running
 status_reason: implementation
-id: wi-60545
-title: Split the serial Markdown audit cases within the Node 22 test budget
-subtype: bug
 priority: high
-tags:
-  - afk
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/146
+  evidence:
+    - '[[record-wi60545-node22-markdown-audit]]'
+tags:
+  - afk
+$content_schema: schemas/work-management/content/work-item.json
 transition_receipts:
   - item: wi:60545
     at: '2026-12-06T07:15:15.935Z'
@@ -50,19 +52,19 @@ Keep the 24 real CLI Markdown audit cases at tests/work-pr-scope.test.ts:464 wit
 
 ## Tasks
 
-- [ ] On Node 22, build the CLI and run the original named test on PR head 1e9129ca. Capture its timeout, command, Node version and elapsed time as the baseline.
+- [x] On Node 22, build the CLI and run the original named test on PR head 1e9129ca. Capture its timeout, command, Node version and elapsed time as the baseline.
 
-- [ ] Split the ordered case list into two named tests of 12 cases each. Use checkMarkdownClaims in both, keeping the real CLI calls serial and each timeout at 30_000 ms.
+- [x] Split the ordered case list into two named tests of 12 cases each. Use checkMarkdownClaims in both, keeping the real CLI calls serial and each timeout at 30_000 ms.
 
-- [ ] Compare the combined case lists and expected outcomes to the baseline. Run both tests by name, the whole work-pr-scope test file, then the CI build, unit and UAT commands on Node 22.
+- [x] Compare the combined case lists and expected outcomes to the baseline. Run both tests by name, the whole work-pr-scope test file, then the CI build, unit and UAT commands on Node 22.
 
 ## Acceptance Criteria
 
-- [ ] All 24 original input/expected-result pairs execute exactly once in their original order; the helper, status checks and terminal-error diagnostic assertions are unchanged.
+- [x] All 24 original input/expected-result pairs execute exactly once in their original order; the helper, status checks and terminal-error diagnostic assertions are unchanged.
 
-- [ ] Both named tests pass within 30 seconds each on Node 22 without mocks, retries, skips, parallel CLI execution or increases to local or global timeouts.
+- [x] Both named tests pass within 30 seconds each on Node 22 without mocks, retries, skips, parallel CLI execution or increases to local or global timeouts.
 
-- [ ] Record the before/after SHAs, commands, exit statuses, per-test durations and suite results as implementation evidence. The repair changes only test grouping, not production behavior or completed WI60544.
+- [x] Record the before/after SHAs, commands, exit statuses, per-test durations and suite results as implementation evidence. The repair changes only test grouping, not production behavior or completed WI60544.
 
 ## Relationships
 
