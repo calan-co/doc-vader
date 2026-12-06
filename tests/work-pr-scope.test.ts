@@ -461,8 +461,9 @@ function checkMarkdownClaims(cases: readonly (readonly [string,boolean])[]) {
   }
 }
 
-it('does not let a passing Record mask an explicit Markdown audit claim', {timeout:30_000}, () => {
-  const audit='backlog/audit/auditing-backlog-report.json';
+const audit='backlog/audit/auditing-backlog-report.json';
+
+it('checks Markdown audit claims in evidence headings, lists and quotes', {timeout:30_000}, () => {
   checkMarkdownClaims([
     [`## Evidence: ${audit}`,false],
     [`> - Evidence: ${audit}`,false],
@@ -476,6 +477,11 @@ it('does not let a passing Record mask an explicit Markdown audit claim', {timeo
     [`## Completion evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: ${audit.replace('auditing-', 'auditing\\-')}`,false],
     [`## Evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: record-ci.md\n[audit]: ${audit}`,true],
     [`## Evidence\n\n${audit.replace('auditing-', 'auditing\\-')}`,false],
+  ]);
+});
+
+it('checks Markdown audit claims in links, images and historical examples', {timeout:30_000}, () => {
+  checkMarkdownClaims([
     [`## Evidence\n\n[Audit report](${audit.replace('auditing-', 'auditing\\-')})`,false],
     [`## Evidence\n\n[Audit report][audit]\n\n[audit]: record-ci.md\n[audit]: ${audit}`,true],
     [`## Evidence\n\n[Audit report][audit]\n\n[audit]: ${audit}\n[audit]: record-ci.md`,false],
