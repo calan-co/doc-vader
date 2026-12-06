@@ -13,9 +13,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { remark } from "remark";
+import { visitParents } from "unist-util-visit-parents";
 import type { RootContent, ListItem } from "mdast";
 import { parseDocumentFrontmatter } from "../work/projection.js";
-import { pinnedBlob, verifiedPolicyBlobs } from "../work/pull-request-scope.js";
+import { pinnedBlob, supportedDiffPaths, verifiedPolicyBlobs } from "../work/pull-request-scope.js";
 import { canonicalizeWorkItemScopeRef } from "../work/scope-ref.js";
 import yaml from "js-yaml";
 import { Ajv as LegacyAjv } from "ajv";
@@ -960,9 +961,21 @@ function isWorkManagementWorkItemSchema(
 function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invalid" | "absent" {
   const location = "backlog/audit/auditing-backlog-report.json";
   let valid = false;
-  if (body.includes(location)) {
+  const tree = remark().parse(body);
+  const definitions = new Map<string,string>();
+  visitParents(tree, 'definition', node => {
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier,node.url);
+  });
+  // Compare parsed destinations too: Markdown escapes need not occur literally in the source.
+  if (body.includes(location) || [...definitions.values()].some(url => url.includes(location))) {
     const pattern = /^- \d{4}-\d{2}-\d{2}: Closed as \w+ with evidence in backlog\/audit\/auditing-backlog-report\.json\.$/;
     const claim = /\bevidence\b|\bclosed as\b/i;
+    const linkedAudit = new WeakSet<object>();
+    visitParents(tree, 'linkReference', (node, parents) => {
+      if (definitions.get(node.identifier)?.includes(location)) {
+        for (const parent of parents) if (parent.type === 'paragraph' || parent.type === 'heading') linkedAudit.add(parent);
+      }
+    });
     function claimsValid(nodes: readonly (RootContent | ListItem)[], inherited: boolean, depth: number): boolean {
       let section: number | undefined, label = false;
       for (const node of nodes) {
@@ -973,17 +986,18 @@ function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invali
           label = false;
         }
         const inEvidence = inherited || section !== undefined || label;
+        label = false; // A standalone label introduces only its next sibling block.
         if (node.type === 'listItem' && depth === 1 && node.position?.start.column === 1 && pattern.test(text)) { valid = true; continue; }
         if (node.type === 'list' || node.type === 'listItem' || node.type === 'blockquote') {
           if (!claimsValid(node.children, inEvidence, depth + 1)) return false;
         } else if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'definition') {
-          if (text.includes(location) && (inEvidence || claim.test(text))) return false;
-          label = node.type === 'paragraph' && /^\W*evidence\W*$/i.test(text);
+          if ((text.includes(location) || linkedAudit.has(node)) && (inEvidence || claim.test(text))) return false;
+          label = node.type === 'paragraph' && /^[\p{P}\s]*(?:completion\s+)?evidence[\p{P}\s]*$/iu.test(text);
         }
       }
       return true;
     }
-    if (!claimsValid(remark().parse(body).children, false, 0)) return 'invalid';
+    if (!claimsValid(tree.children, false, 0)) return 'invalid';
   }
   if (valid) return 'valid';
   return Array.isArray(evidence) && evidence.some(ref => typeof ref === 'string' && ref.includes(location)) ? 'invalid' : 'absent';
@@ -1077,7 +1091,7 @@ function publishedTestEvidence(file: string, current: ReturnType<typeof parseFro
     const mergeBase = git('merge-base','--all',base,head).trim();
     if (!/^[a-f0-9]{40}$/.test(mergeBase)) return false;
     const diff = git('diff','--no-ext-diff','--no-renames','--ignore-submodules=none','--name-only','-z',mergeBase,head,'--').split('\0').filter(Boolean).sort();
-    if (!diff.length || !isDeepStrictEqual(diff,inputs)) return false;
+    if (!supportedDiffPaths(diff) || !isDeepStrictEqual(diff,inputs)) return false;
     const bytes = pinnedBlob(root,head,wi);
     if (!bytes || hash(bytes) !== r.before_sha256) return false;
     const before = parseDocumentFrontmatter(bytes.toString(),true).data;

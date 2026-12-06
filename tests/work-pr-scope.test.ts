@@ -4,6 +4,8 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 import matter from 'gray-matter';
+import yaml from 'js-yaml';
+import { createHash } from 'node:crypto';
 
 import { openRuntimeSqliteStore } from '../lib/runtime/sqlite-store.js';
 
@@ -14,7 +16,7 @@ const profilePath = 'schemas/work-management/workflows/default/transition-profil
 const shapePath = 'schemas/work-management/support/transition-profile.schema.json';
 const defsPath = path.join(path.dirname(profilePath),'status-definitions.json');
 const payload = { id: 'record:ci', summary: 'Test results', observation: 'Tests passed' };
-function project(pr?: string, fault = '') {
+function project(pr?: string, fault = '', publishedInput?: string) {
   const root = mkdtempSync(path.join(tmpdir(), 'pr-scope-')); roots.push(root);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
   // Substitute only provider metadata and the Git transport. Local Git reads real commits.
@@ -131,6 +133,7 @@ function project(pr?: string, fault = '') {
     writeFileSync(path.join(root,'.git/info/exclude'),`${wi}\n`);
     writeFileSync(path.join(root,'feature.txt'),'Fixture change\n'); git('add','feature.txt');
   } else git('add',wi);
+  if (publishedInput) { writeFileSync(path.join(root,publishedInput),'changed input\n'); git('add','--',publishedInput); }
   git('commit','-m','feature');
   if (fault.startsWith('omitted-alias')) git('sparse-checkout','set','--no-cone','/*',`!/${inherited}`);
   if (fault === 'omitted-record') git('sparse-checkout','set','--no-cone','/*',`!/${record}`);
@@ -445,6 +448,16 @@ it('does not let a passing Record mask an explicit Markdown audit claim', {timeo
     [`> - Evidence: ${audit}`,false],
     [`## Evidence\n\n- ${audit}`,false],
     [`- Evidence:\n  - ${audit}`,false],
+    [`- Completion evidence:\n  - ${audit}`,false],
+    [`> Completion evidence:\n>\n> ${audit}`,false],
+    [`> **Completion evidence:**\n>\n> - ${audit}`,false],
+    [`## Evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: ${audit}`,false],
+    [`[audit]: ${audit}\n\n> Completion evidence:\n>\n> - [Audit][]`,false],
+    [`## Completion evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: ${audit.replace('auditing-', 'auditing\\-')}`,false],
+    [`## Evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: record-ci.md\n[audit]: ${audit}`,true],
+    [`## Resources\n\n[Audit report][audit]\n\n[audit]: ${audit}`,true],
+    [`> We discussed completion evidence.\n>\n> ${audit}`,true],
+    [`Completion evidence:\n\n- See the linked Record.\n\n> Historical location: ${audit}`,true],
     [`\`\`\`md\n## Evidence: ${audit}\n\`\`\``,true],
   ] as const) {
     writeFileSync(file,terminal+'\n'+claim+'\n');
@@ -452,6 +465,29 @@ it('does not let a passing Record mask an explicit Markdown audit claim', {timeo
     expect.soft(result.status,claim).toBe(valid ? 0 : 1);
     if (!valid) expect.soft(result.stderr,claim).toContain('[error] /body: Work item is terminal');
   }
+});
+
+it.each(['ordinary input.txt','bad\\name','bad\tname','bad\uFFFDname'])('applies the writer’s published diff-path grammar during receipt replay: %j', {timeout:30_000}, input => {
+  const pr='https://github.com/example/repo/pull/91', valid=input==='ordinary input.txt';
+  const {root,git,run,token}=project(pr,'lint-complete',input);
+  const head=git('rev-parse','HEAD'), base=git('rev-parse','staging'), file=path.join(root,wi), raw=readFileSync(file,'utf8');
+  git('update-ref','refs/remotes/origin/feature/123',head); git('update-ref','refs/remotes/origin/staging',base);
+  if (valid) expect(run('lock','create','--claim',token,input,'--json').status).toBe(0);
+  const write=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(write.status,write.stderr).toBe(valid ? 0 : 1);
+  if (!valid) expect(JSON.parse(write.stderr).error.message).toBe('Empty or unsupported Git changeset');
+
+  // Supply a self-consistent receipt even for paths the writer would never sign off on.
+  const hash=(s: string)=>createHash('sha256').update(s).digest('hex');
+  const scope={pr,prId:77,repoId:19,source:'feature/123',head,target:'staging',base,inputs:[wi,record,input].sort(),outputs:[wi]};
+  const {data,content}=matter(raw), from={lifecycle:data.lifecycle,status:data.status,status_reason:data.status_reason};
+  const to={lifecycle:'active',status:'completed',status_reason:'completed'}, at='2026-12-06T05:00:00.000Z';
+  const receipt={item:'wi:123',at,before_sha256:hash(raw),category:'terminal',rule:'completed-from-ready',from,to,claim_sha256:hash(token),pr_scope:{...scope,digest:hash(JSON.stringify(scope))}};
+  const terminal={...data,...to,completed_date:at.slice(0,10),transition_receipts:[receipt]};
+  writeFileSync(file,'---\n'+yaml.dump(terminal,{noRefs:true,lineWidth:-1})+'---\n'+content);
+  const lint=run('work-management','lint-frontmatter',wi);
+  expect(lint.status,lint.stdout+lint.stderr).toBe(valid ? 0 : 1);
+  if (!valid) expect(lint.stderr).toContain('[error] /body: Work item is terminal');
 });
 
 it.each(['unrelated','edited','reverted','merge-reverted','wrong-output','reordered-receipt'])('requires the first WI change since the pinned preimage to be the canonical write: %s', {timeout:30_000}, history => {

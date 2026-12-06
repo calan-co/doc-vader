@@ -14,6 +14,10 @@ export interface PullRequestScope {
 }
 function fail(message: string): never { throw new TaskCommandError('WORK_PR_SCOPE_INVALID', message); }
 
+export function supportedDiffPaths(paths: readonly string[]): boolean {
+  return paths.length > 0 && paths.every(p => !/[\\\x00-\x1f\uFFFD]/.test(p));
+}
+
 function readPinnedObject(root: string, ...args: string[]): Buffer {
   return execFileSync('git', ['--no-replace-objects', ...args], {
     cwd: root, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000,
@@ -170,7 +174,7 @@ function pinPullRequestScope(options: ScopeTarget, expected?: PullRequestScope) 
   const mergeBase = git('merge-base','--all',m.base.sha,m.head.sha).trim();
   if (!/^[a-f0-9]{40}$/.test(mergeBase)) fail('No unique merge base');
   const inputs = git('diff','--no-ext-diff','--no-renames','--ignore-submodules=none','--name-only','-z',mergeBase,m.head.sha,'--').split('\0').filter(Boolean).sort();
-  if (!inputs.length || inputs.some(p => /[\\\x00-\x1f\uFFFD]/.test(p))) fail('Empty or unsupported Git changeset');
+  if (!supportedDiffPaths(inputs)) fail('Empty or unsupported Git changeset');
   const outputs = [options.workItem,...(options.newRecord ? [options.newRecord] : [])].map((file,i) => {
     const abs = path.resolve(root,file), rel = path.relative(root,abs).split(path.sep).join('/');
     if (!(i === 0 ? /^backlog\/[^./\\][^/\\]*\.md$/ : /^backlog\/records\/record-[\w-]+\.md$/).test(rel)) fail('Output outside canonical Work Item/Record namespace');
