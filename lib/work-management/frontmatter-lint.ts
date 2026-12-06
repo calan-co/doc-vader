@@ -988,6 +988,7 @@ function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invali
         let text = '', audit = false;
         // mdast decodes Markdown escapes. For a link, its destination (not its label or ID) names the evidence.
         visitParents(node, (part, parents) => {
+          if (part.type === 'image' || part.type === 'imageReference') text += part.alt ?? '';
           if (part.type === 'link' || part.type === 'image') audit ||= part.url.includes(location);
           else if (part.type === 'linkReference' || part.type === 'imageReference') audit ||= definitions.get(part.identifier)?.includes(location) === true;
           else if (part.type === 'text' || part.type === 'inlineCode') {
