@@ -5,8 +5,8 @@ title: Align formal dependency readiness and status
 type: work-item
 subtype: bug
 lifecycle: active
-status: running
-status_reason: implementation
+status: completed
+status_reason: completed
 priority: high
 links:
   pull_requests:
@@ -63,6 +63,45 @@ transition_receipts:
       status: running
       status_reason: implementation
     claim_sha256: 275f81a6fb27e8303ba81a199a78e92706f1c63476d220c217f627ebc7d9ec5c
+  - item: wi:60542
+    at: '2026-12-06T09:42:48.313Z'
+    before_sha256: 92cf88a071463c1ed621aadb0e92916bed91416b3332cf7b2de2e644e507aa56
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 275f81a6fb27e8303ba81a199a78e92706f1c63476d220c217f627ebc7d9ec5c
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/138
+      prId: 5640968258
+      repoId: 1095948626
+      source: pilot-readiness/e4-dependency-resolver-repair
+      head: 5fa7959ea0bbef88b31674bc1926c88c432b46fc
+      target: staging
+      base: 45523d43f038567efbb89aae4656ae6cdd4d90aa
+      inputs:
+        - .changeset/typed-work-dependency-readiness.md
+        - backlog/60542-align-formal-dependency-readiness-and-status.md
+        - backlog/records/record-20261206-092929-60542.md
+        - lib/task/dependencies.ts
+        - lib/task/model.ts
+        - lib/task/ready.ts
+        - lib/task/status.ts
+        - lib/work/list.ts
+        - lib/work/projection.ts
+        - lib/work/wiki-link.ts
+        - tests/task-command.test.ts
+        - tests/work-list.test.ts
+      outputs:
+        - backlog/60542-align-formal-dependency-readiness-and-status.md
+      digest: 3cd36190cc7477ea51442b2b8df508a9ad52ee2f29814ca82e2e42978e447049
+completed_date: '2026-12-06'
 ---
 
 ## Goal
