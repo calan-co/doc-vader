@@ -5,8 +5,8 @@ title: Align formal dependency readiness and status
 type: work-item
 subtype: bug
 lifecycle: active
-status: ready
-status_reason: recoverable
+status: running
+status_reason: implementation
 priority: high
 links:
   pull_requests:
@@ -48,6 +48,20 @@ transition_receipts:
       status: running
       status_reason: implementation
     claim_sha256: 3e85a8fb7f4ab1e7d62383aaeaeed28ef3c6668c56095d6a6e8cb1510becc3df
+  - item: wi:60542
+    at: '2026-12-06T09:10:04.749Z'
+    before_sha256: 48d6e077703557d4e88e53b1d8c18f79a3b7e9b456b36ddf8794babaca6a8353
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: recoverable
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: 275f81a6fb27e8303ba81a199a78e92706f1c63476d220c217f627ebc7d9ec5c
 ---
 
 ## Goal
