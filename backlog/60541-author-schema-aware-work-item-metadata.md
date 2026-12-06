@@ -4,9 +4,9 @@ id: wi-60541
 title: Author schema-aware Work Item metadata
 type: work-item
 subtype: feature
-lifecycle: draft
-status: draft
-status_reason: awaiting-approval
+lifecycle: active
+status: ready
+status_reason: prioritized
 priority: high
 links:
   reference:
@@ -18,6 +18,20 @@ tags:
   - work-management
   - afk
 $content_schema: schemas/work-management/content/work-item.json
+transition_receipts:
+  - item: wi:60541
+    at: '2026-12-06T10:13:08.839Z'
+    before_sha256: f43fa396b5d8a482364333f37f489ede2a068b3a3dac1d73754ea673fe69ccae
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
