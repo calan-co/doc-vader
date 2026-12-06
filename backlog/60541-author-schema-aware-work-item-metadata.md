@@ -9,6 +9,8 @@ status: running
 status_reason: implementation
 priority: high
 links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/148
   reference:
     - '[[work-package-store-contract]]'
     - '[[60539-set-canonical-work-item-state]]'
