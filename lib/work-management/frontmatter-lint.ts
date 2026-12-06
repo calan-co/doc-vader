@@ -966,39 +966,40 @@ function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invali
   visitParents(tree, 'definition', node => {
     if (!definitions.has(node.identifier)) definitions.set(node.identifier,node.url);
   });
-  // Compare parsed destinations too: Markdown escapes need not occur literally in the source.
-  if (body.includes(location) || [...definitions.values()].some(url => url.includes(location))) {
-    const pattern = /^- \d{4}-\d{2}-\d{2}: Closed as \w+ with evidence in backlog\/audit\/auditing-backlog-report\.json\.$/;
-    const claim = /\bevidence\b|\bclosed as\b/i;
-    const linkedAudit = new WeakSet<object>();
-    visitParents(tree, 'linkReference', (node, parents) => {
-      if (definitions.get(node.identifier)?.includes(location)) {
-        for (const parent of parents) if (parent.type === 'paragraph' || parent.type === 'heading') linkedAudit.add(parent);
-      }
-    });
-    function claimsValid(nodes: readonly (RootContent | ListItem)[], inherited: boolean, depth: number): boolean {
-      let section: number | undefined, label = false;
-      for (const node of nodes) {
-        const text = body.slice(node.position?.start.offset, node.position?.end.offset);
+  const pattern = /^- \d{4}-\d{2}-\d{2}: Closed as \w+ with evidence in backlog\/audit\/auditing-backlog-report\.json\.$/;
+  const claim = /\bevidence\b|\bclosed as\b/i;
+  function claimsValid(nodes: readonly (RootContent | ListItem)[], inherited: boolean, depth: number): boolean {
+    let section: number | undefined, label = false;
+    for (const node of nodes) {
+      if (node.type === 'definition') continue; // Declarations are not claims or visible siblings.
+      const introduced = label;
+      label = false;
+      if (node.type === 'listItem' && depth === 1 && node.position?.start.column === 1 &&
+          pattern.test(body.slice(node.position.start.offset,node.position.end.offset))) { valid = true; continue; }
+      if (node.type === 'list' || node.type === 'listItem' || node.type === 'blockquote') {
+        if (!claimsValid(node.children, inherited || section !== undefined || introduced, depth + 1)) return false;
+      } else if (node.type === 'paragraph' || node.type === 'heading') {
+        let text = '', audit = false;
+        // mdast decodes Markdown escapes. For a link, its destination (not its label or ID) names the evidence.
+        visitParents(node, (part, parents) => {
+          if (part.type === 'link' || part.type === 'image') audit ||= part.url.includes(location);
+          else if (part.type === 'linkReference' || part.type === 'imageReference') audit ||= definitions.get(part.identifier)?.includes(location) === true;
+          else if (part.type === 'text' || part.type === 'inlineCode') {
+            text += part.value;
+            if (!parents.some(p => p.type === 'link' || p.type === 'linkReference')) audit ||= part.value.includes(location);
+          }
+        });
         if (node.type === 'heading') {
           if (section !== undefined && node.depth <= section) section = undefined;
           if (claim.test(text)) section ??= node.depth;
-          label = false;
         }
-        const inEvidence = inherited || section !== undefined || label;
-        label = false; // A standalone label introduces only its next sibling block.
-        if (node.type === 'listItem' && depth === 1 && node.position?.start.column === 1 && pattern.test(text)) { valid = true; continue; }
-        if (node.type === 'list' || node.type === 'listItem' || node.type === 'blockquote') {
-          if (!claimsValid(node.children, inEvidence, depth + 1)) return false;
-        } else if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'definition') {
-          if ((text.includes(location) || linkedAudit.has(node)) && (inEvidence || claim.test(text))) return false;
-          label = node.type === 'paragraph' && /^[\p{P}\s]*(?:completion\s+)?evidence[\p{P}\s]*$/iu.test(text);
-        }
+        if (audit && (inherited || section !== undefined || (introduced && node.type !== 'heading') || claim.test(text))) return false;
+        label = node.type === 'paragraph' && /^[\p{P}\s]*(?:completion\s+)?evidence[\p{P}\s]*$/iu.test(text);
       }
-      return true;
     }
-    if (!claimsValid(tree.children, false, 0)) return 'invalid';
+    return true;
   }
+  if (!claimsValid(tree.children, false, 0)) return 'invalid';
   if (valid) return 'valid';
   return Array.isArray(evidence) && evidence.some(ref => typeof ref === 'string' && ref.includes(location)) ? 'invalid' : 'absent';
 }

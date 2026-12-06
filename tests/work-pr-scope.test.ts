@@ -133,7 +133,9 @@ function project(pr?: string, fault = '', publishedInput?: string) {
     writeFileSync(path.join(root,'.git/info/exclude'),`${wi}\n`);
     writeFileSync(path.join(root,'feature.txt'),'Fixture change\n'); git('add','feature.txt');
   } else git('add',wi);
-  if (publishedInput) { writeFileSync(path.join(root,publishedInput),'changed input\n'); git('add','--',publishedInput); }
+  // Unsupported Git names need not be legal filenames on this host.
+  const diffPlaceholder = 'ordinary input.txt';
+  if (publishedInput) { writeFileSync(path.join(root,diffPlaceholder),'changed input\n'); git('add','--',diffPlaceholder); }
   git('commit','-m','feature');
   if (fault.startsWith('omitted-alias')) git('sparse-checkout','set','--no-cone','/*',`!/${inherited}`);
   if (fault === 'omitted-record') git('sparse-checkout','set','--no-cone','/*',`!/${record}`);
@@ -183,6 +185,9 @@ function project(pr?: string, fault = '', publishedInput?: string) {
       return JSON.stringify(meta);
     } if(bin==='git' && (args.includes('fetch') || args.includes('ls-remote'))) args=args.map(a=>a==='origin'?${JSON.stringify(remote)}:a);
     const result=exec(bin,args,opts);
+    if (${JSON.stringify(publishedInput)} && bin==='git' && args.includes('diff') && args.includes('--name-only') && args.includes('-z')) {
+      return result.split('\\0').map(p=>p===${JSON.stringify(diffPlaceholder)}?${JSON.stringify(publishedInput)}:p).join('\\0');
+    }
     // Schedule a competing publication (or a config refresh) after the final clean check.
     if(calls===2 && bin==='git' && args.includes('status') && args.includes('--ignore-submodules=none')) {
       const fs=require('node:fs');
@@ -455,6 +460,11 @@ it('does not let a passing Record mask an explicit Markdown audit claim', {timeo
     [`[audit]: ${audit}\n\n> Completion evidence:\n>\n> - [Audit][]`,false],
     [`## Completion evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: ${audit.replace('auditing-', 'auditing\\-')}`,false],
     [`## Evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: record-ci.md\n[audit]: ${audit}`,true],
+    [`## Evidence\n\n${audit.replace('auditing-', 'auditing\\-')}`,false],
+    [`## Evidence\n\n[Audit report](${audit.replace('auditing-', 'auditing\\-')})`,false],
+    [`## Evidence\n\n[Audit report][audit]\n\n[audit]: record-ci.md\n[audit]: ${audit}`,true],
+    [`## Evidence\n\n[Audit report][audit]\n\n[audit]: ${audit}\n[audit]: record-ci.md`,false],
+    [`## Evidence\n\n[Record][${audit}]\n\n[${audit}]: record-ci.md`,true],
     [`## Resources\n\n[Audit report][audit]\n\n[audit]: ${audit}`,true],
     [`> We discussed completion evidence.\n>\n> ${audit}`,true],
     [`Completion evidence:\n\n- See the linked Record.\n\n> Historical location: ${audit}`,true],
