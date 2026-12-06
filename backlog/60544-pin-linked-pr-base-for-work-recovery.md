@@ -8,6 +8,9 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-06'
+commits:
+  ec7c45b5bd88c0681ce4388a70988411011655c8: 'fix(work): verify PR base recovery inputs at completion (wi-60544)'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/146
@@ -97,7 +100,6 @@ transition_receipts:
       outputs:
         - backlog/60544-pin-linked-pr-base-for-work-recovery.md
       digest: 06023e4f799dd828b350a1e3aa2a6869802ae634e976a3147553c37cb3d5f0a1
-completed_date: '2026-12-06'
 ---
 
 ## Goal
