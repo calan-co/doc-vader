@@ -578,7 +578,7 @@ function reorderFrontmatter(frontmatter: Frontmatter): Frontmatter {
   return ordered;
 }
 
-function stringifyMarkdown(frontmatter: Frontmatter, body: string): string {
+export function stringifyMarkdown(frontmatter: Frontmatter, body: string): string {
   const serialized = yaml.dump(reorderFrontmatter(frontmatter), {
     lineWidth: -1,
     noRefs: true,

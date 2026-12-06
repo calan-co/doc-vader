@@ -9,7 +9,15 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { remark } from "remark";
+import { visitParents } from "unist-util-visit-parents";
+import type { RootContent, ListItem } from "mdast";
+import { parseDocumentFrontmatter } from "../work/projection.js";
+import { pinnedBlob, supportedDiffPaths, verifiedPolicyBlobs } from "../work/pull-request-scope.js";
+import { canonicalizeWorkItemScopeRef } from "../work/scope-ref.js";
 import yaml from "js-yaml";
 import { Ajv as LegacyAjv } from "ajv";
 import type { ValidateFunction } from "ajv";
@@ -949,6 +957,183 @@ function isWorkManagementWorkItemSchema(
   );
 }
 
+// Deprecated compatibility route. A Record must not excuse a malformed audit-location claim.
+function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invalid" | "absent" {
+  const location = "backlog/audit/auditing-backlog-report.json";
+  let valid = false;
+  const tree = remark().parse(body);
+  const definitions = new Map<string,string>();
+  visitParents(tree, 'definition', node => {
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier,node.url);
+  });
+  const pattern = /^- \d{4}-\d{2}-\d{2}: Closed as \w+ with evidence in backlog\/audit\/auditing-backlog-report\.json\.$/;
+  const claim = /\bevidence\b|\bclosed as\b/i;
+  function claimsValid(nodes: readonly (RootContent | ListItem)[], inherited: boolean, depth: number): boolean {
+    let section: number | undefined, label = false;
+    for (const node of nodes) {
+      if (node.type === 'definition') continue; // Declarations are not claims or visible siblings.
+      const introduced = label;
+      label = false;
+      if (node.type === 'listItem' && depth === 1 && node.position?.start.column === 1) {
+        const visible = node.children.filter(child => child.type !== 'definition');
+        if (visible.length === 1 && visible[0].type === 'paragraph' && visible[0].position) {
+          const marker = body.slice(node.position.start.offset, node.children[0].position?.start.offset);
+          const note = body.slice(visible[0].position.start.offset, visible[0].position.end.offset);
+          if (pattern.test(marker + note)) { valid = true; continue; }
+        }
+      }
+      if (node.type === 'list' || node.type === 'listItem' || node.type === 'blockquote') {
+        if (!claimsValid(node.children, inherited || section !== undefined || introduced, depth + 1)) return false;
+      } else if (node.type === 'paragraph' || node.type === 'heading') {
+        let text = '', nonLinkText = '', audit = false;
+        visitParents(node, (part, parents) => {
+          if (part.type === 'text' || part.type === 'inlineCode') {
+            text += part.value;
+            if (!parents.some(p => p.type === 'link' || p.type === 'linkReference')) nonLinkText += part.value;
+            return;
+          }
+          if (part === node || part.type === 'emphasis' || part.type === 'strong' || part.type === 'delete') return;
+          nonLinkText += '\n'; // Links, images, breaks and other nodes separate literal path fragments.
+          if (part.type === 'break') text += '\n';
+          if (part.type === 'image' || part.type === 'imageReference') text += part.alt ?? '';
+          if (part.type === 'link' || part.type === 'image') audit ||= part.url.includes(location);
+          else if (part.type === 'linkReference' || part.type === 'imageReference') audit ||= definitions.get(part.identifier)?.includes(location) === true;
+        });
+        audit ||= nonLinkText.includes(location);
+        if (node.type === 'heading') {
+          if (section !== undefined && node.depth <= section) section = undefined;
+          if (claim.test(text)) section ??= node.depth;
+        }
+        if (audit && (inherited || section !== undefined || (introduced && node.type !== 'heading') || claim.test(text))) return false;
+        label = node.type === 'paragraph' && /^[\p{P}\s]*(?:completion\s+)?evidence[\p{P}\s]*$/iu.test(text);
+      }
+    }
+    return true;
+  }
+  if (!claimsValid(tree.children, false, 0)) return 'invalid';
+  if (valid) return 'valid';
+  return Array.isArray(evidence) && evidence.some(ref => typeof ref === 'string' && ref.includes(location)) ? 'invalid' : 'absent';
+}
+
+function passingTestBody(body: string, id: string): boolean {
+  let section: string | undefined, outcomes = 0, values = 0, pass = false, subject = false;
+  for (const node of remark().parse(body).children) {
+    if (node.type === 'heading') {
+      const [label] = node.children;
+      section = node.depth === 2 && node.children.length === 1 && label.type === 'text' ? label.value : undefined;
+      if (section === 'Outcome') outcomes++;
+    } else if (section === 'Outcome') {
+      values++;
+      pass = node.type === 'paragraph' && node.children.length === 1 && node.children[0].type === 'text' && node.children[0].value === 'pass';
+    } else if (section === 'Subject References' && node.type === 'list' && !node.ordered) {
+      subject ||= node.children.some(item => {
+        const [p] = item.children;
+        return item.children.length === 1 && p.type === 'paragraph' && p.children.length === 1 && p.children[0].type === 'text' && p.children[0].value === id;
+      });
+    }
+  }
+  return outcomes === 1 && values === 1 && pass && subject;
+}
+
+// Bind the receipt to the first WI-path write, not just to an older reachable blob.
+function hasTerminalWrite(root: string, wi: string, head: string, bytes: Buffer, before: ReturnType<typeof parseFrontmatter>, receipt: ReturnType<typeof parseFrontmatter>, git: (...args: string[]) => string): boolean {
+  // Same serialization as work set: preserve the fence, line endings and body.
+  const raw = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(bytes);
+  const header = /^(\uFEFF?---(?:ya?ml)?[ \t]*(\r?\n))[\s\S]*?\r?\n(---[ \t]*(?:\r?\n|$))/i.exec(raw);
+  if (!header) return false;
+  const receipts = [...(before.transition_receipts ?? []),receipt];
+  const candidate = {...before,...receipt.to,completed_date:before.completed_date ?? receipt.at.slice(0,10),transition_receipts:receipts};
+  const output = Buffer.from(header[1] + yaml.dump(candidate,{noRefs:true,lineWidth:-1}).replaceAll('\n',header[2]) + header[3] + raw.slice(header[0].length));
+  const entry = (commit: string) => git('--literal-pathspecs','ls-tree','-z',commit,'--',wi);
+  const original = entry(head);
+  const oid = execFileSync('git',['--no-replace-objects','hash-object','--stdin'],{cwd:root,input:output,encoding:'utf8'}).trim();
+  const terminal = original.replace(/ blob [a-f0-9]{40}\t/, ` blob ${oid}\t`);
+  if (terminal === original) return false;
+
+  // A parent on either side of a merge may carry the first edit. Path-limited git log
+  // simplifies this history and can hide an edit followed by a revert.
+  const tip = git('rev-parse','HEAD').trim();
+  const pending = new Set([head]), written = new Set<string>();
+  const retainingReceipt = new Set([terminal]);
+  const history = git('rev-list','--ancestry-path','--reverse','--topo-order','--parents',`${head}..${tip}`);
+  for (const line of history.trim().split('\n').filter(Boolean)) {
+    const [commit,...parents] = line.split(' '), tree = entry(commit);
+    const fromPreimage = parents.some(p => pending.has(p));
+    const fromTerminal = parents.some(p => written.has(p));
+    if (!fromPreimage && !fromTerminal) return false;
+    if (fromPreimage && tree !== terminal) {
+      if (tree !== original || fromTerminal) return false;
+      pending.add(commit);
+    } else {
+      if (!retainingReceipt.has(tree)) {
+        const blob = pinnedBlob(root,commit,wi);
+        if (!blob) return false;
+        const {data} = parseDocumentFrontmatter(blob.toString(),true);
+        if (data.id !== before.id || !isDeepStrictEqual(data.transition_receipts?.slice(0,receipts.length),receipts)) return false;
+        retainingReceipt.add(tree);
+      }
+      written.add(commit);
+    }
+  }
+  if (written.has(tip)) return true;
+  const file = join(root,wi);
+  return pending.has(tip) && (Boolean(lstatSync(file).mode & 0o111) === original.startsWith('100755 ')) && readFileSync(file).equals(output);
+}
+
+// Replay the receipt using local Git objects and fetched origin refs, never a live claim or provider.
+function publishedTestEvidence(file: string, current: ReturnType<typeof parseFrontmatter>): boolean {
+  try {
+    const root = process.cwd(), wi = toPosixPath(relative(root, file));
+    const git = (...args: string[]) => execFileSync('git', ['--no-replace-objects', ...args], {cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe']});
+    const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+    const r = current.transition_receipts?.at(-1), s = r?.pr_scope;
+    if (current.status !== 'completed' || current.lifecycle !== 'active' || r?.category !== 'terminal' || r.item !== canonicalizeWorkItemScopeRef(current.id) || !/^[a-f0-9]{64}$/.test(r.claim_sha256) || !s) return false;
+    if (!/^backlog\/[^./\\][^/\\]*\.md$/.test(wi) || realpathSync(file) !== file || !isDeepStrictEqual(s.outputs,[wi])) return false;
+    const {pr,prId,repoId,source,head,target,base,inputs,outputs} = s;
+    const repo = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/[1-9]\d*$/.exec(pr)?.[1];
+    if (!repo || !isDeepStrictEqual(current.links?.pull_requests,[pr]) || !Number.isSafeInteger(prId) || prId < 1 || !Number.isSafeInteger(repoId) || repoId < 1 || source === target || ![head,base].every(oid => /^[a-f0-9]{40}$/.test(oid))) return false;
+    if (hash(JSON.stringify({pr,prId,repoId,source,head,target,base,inputs,outputs})) !== s.digest) return false;
+    const origin = git('remote','get-url','origin').trim().replace(/\.git$/, '');
+    if (![ `https://github.com/${repo}`, `git@github.com:${repo}`, `ssh://git@github.com/${repo}` ].includes(origin)) return false;
+    for (const [branch,oid] of [[source,head],[target,base]]) {
+      git('check-ref-format',`refs/heads/${branch}`);
+      git('merge-base','--is-ancestor',oid,`refs/remotes/origin/${branch}`);
+    }
+    git('merge-base','--is-ancestor',head,'HEAD');
+    const mergeBase = git('merge-base','--all',base,head).trim();
+    if (!/^[a-f0-9]{40}$/.test(mergeBase)) return false;
+    const diff = git('diff','--no-ext-diff','--no-renames','--ignore-submodules=none','--name-only','-z',mergeBase,head,'--').split('\0').filter(Boolean).sort();
+    if (!supportedDiffPaths(diff) || !isDeepStrictEqual(diff,inputs)) return false;
+    const bytes = pinnedBlob(root,head,wi);
+    if (!bytes || hash(bytes) !== r.before_sha256) return false;
+    const before = parseDocumentFrontmatter(bytes.toString(),true).data;
+    const tuple = (fm: typeof current) => ({lifecycle:fm.lifecycle,status:fm.status,status_reason:fm.status_reason});
+    if (before.type !== 'work-item' || before.id !== current.id || !isDeepStrictEqual(before.links,current.links) || !isDeepStrictEqual(before.transition_receipts ?? [],current.transition_receipts.slice(0,-1)) || !isDeepStrictEqual(r.from,tuple(before)) || !isDeepStrictEqual(r.to,tuple(current))) return false;
+    // Construct the writer's ordered receipt; the lint input cannot choose its own serialization.
+    const {item,at,before_sha256,category,rule,claim_sha256} = r;
+    const receipt = {item,at,before_sha256,category,rule,from:tuple(before),to:tuple(current),claim_sha256,
+      pr_scope:{pr,prId,repoId,source,head,target,base,inputs,outputs,digest:s.digest}};
+    if (!hasTerminalWrite(root,wi,head,bytes,before,receipt,git)) return false;
+    const profile = compilePinnedTransitionProfile(root,verifiedPolicyBlobs(root,head));
+    const edge = evaluateTransitionCore(resolveStateVector(profile,before),resolveStateVector(profile,{...before,...r.to}),profile.transitions);
+    if (!edge.allowed || edge.matchedRuleId !== r.rule || !profile.transitions.rules.some(rule => rule.id === r.rule && rule.edgeCategory === 'terminal')) return false;
+    const config = pinnedBlob(root,head,'.doc-vader/backlog-consumer.json');
+    const records = (config && JSON.parse(config.toString()).roots?.records) ?? 'backlog/records';
+    if (typeof records !== 'string' || isAbsolute(records) || records.includes('\\') || records.split('/').some(p => !p || p === '.' || p === '..')) return false;
+    return Array.isArray(before.links.evidence) && before.links.evidence.some((ref: unknown) => {
+      if (typeof ref !== 'string') return false;
+      const slug = /^(?:\[\[record-([a-z0-9]+(?:[-_][a-z0-9]+)*)\]\]|record:([a-z0-9]+(?:[-_][a-z0-9]+)*))$/i.exec(ref);
+      if (!slug) return false;
+      const id = slug[1] ?? slug[2], blob = pinnedBlob(root,head,`${records}/record-${id}.md`);
+      if (!blob) return false;
+      const {data,content} = parseDocumentFrontmatter(blob.toString(),true);
+      return data.type === 'record' && data.id === `record:${id}` && data.subtype === 'test-result' && passingTestBody(content,before.id);
+    });
+  } catch {
+    return false;
+  }
+}
+
 function describeState(
   profile: CompiledTransitionProfile,
   frontmatter: Record<string, unknown>,
@@ -1278,16 +1463,13 @@ export function validateFrontmatter(args = process.argv.slice(2)): boolean {
             });
           }
 
-          const evidenceNotePattern = new RegExp(
-            String.raw`^- \d{4}-\d{2}-\d{2}: Closed as \w+ with evidence in backlog\/audit\/auditing-backlog-report\.json\.$`,
-            "m",
-          );
-          if (!evidenceNotePattern.test(content)) {
+          const legacy = legacyAuditEvidence(parseDocumentFrontmatter(content,true).content, frontmatter.links?.evidence);
+          if (legacy === "invalid" || (legacy === "absent" && !publishedTestEvidence(filePath,frontmatter))) {
             diagnostics.push({
               code: "closed-missing-evidence-note",
               path: "/body",
               message:
-                "Work item is terminal but missing the required timestamped evidence note",
+                "Work item is terminal but lacks a verified published passing test Record or valid legacy audit evidence note",
               severity: "error",
             });
           }

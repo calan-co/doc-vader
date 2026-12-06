@@ -979,6 +979,7 @@ async function runTaskRecoveryCommand(
 ): Promise<void> {
   const ttlMinutes = parseOptionalFiniteMinutes(opts.ttlMinutes);
   const force = parseRecoveryForceMode(opts.force);
+  if (opts.json) loadSqliteForJsonCommand();
   const rootDir = await resolveTaskRecoveryRootDir(taskId, {
     worktree: opts.worktree,
     backlogDir: opts.backlogDir,

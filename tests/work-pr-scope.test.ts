@@ -3,6 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, symlinkSync, 
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
+import matter from 'gray-matter';
+import yaml from 'js-yaml';
+import { createHash } from 'node:crypto';
+
+import { openRuntimeSqliteStore } from '../lib/runtime/sqlite-store.js';
 
 const cli = path.resolve('dist/cli/doc-vader.js');
 const roots: string[] = [];
@@ -11,7 +16,7 @@ const profilePath = 'schemas/work-management/workflows/default/transition-profil
 const shapePath = 'schemas/work-management/support/transition-profile.schema.json';
 const defsPath = path.join(path.dirname(profilePath),'status-definitions.json');
 const payload = { id: 'record:ci', summary: 'Test results', observation: 'Tests passed' };
-function project(pr?: string, fault = '') {
+function project(pr?: string, fault = '', publishedInput?: string) {
   const root = mkdtempSync(path.join(tmpdir(), 'pr-scope-')); roots.push(root);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
   // Substitute only provider metadata and the Git transport. Local Git reads real commits.
@@ -20,7 +25,13 @@ function project(pr?: string, fault = '') {
   git('init','-b','staging'); git('config','user.name','Fixture'); git('config','user.email','fixture@example.org');
   const subjects = fault === 'notes-complete' ? '## Subject References\n\n- wi-other\n\n## Notes\n\n- wi-123' :
     fault === 'example-complete' ? '## Subject References\n\n```text\n- wi-123\n```' : '## Subject References\n\n- wi-123';
-  const evidence = `---\ntype: record\nid: record:ci\n---\n${subjects}\n`;
+  const lintFixture = ['lint-complete','lint-policy-complete','failed-complete','fenced-complete','scan-complete'].includes(fault);
+  if (fault === 'lint-policy-complete') {
+    mkdirSync(path.join(root,path.dirname(profilePath)),{recursive:true});
+    writeFileSync(path.join(root,profilePath),readFileSync(profilePath)); git('add',profilePath);
+  }
+  const outcome = fault === 'failed-complete' ? 'fail' : fault === 'fenced-complete' ? '```\npass\n```' : 'pass';
+  const evidence = `---\ntype: record\nid: record:ci\n${lintFixture ? `subtype: ${fault === 'scan-complete' ? 'scan' : 'test-result'}\n` : ''}---\n${subjects}\n${lintFixture ? `\n## Outcome\n\n${outcome}\n` : ''}`;
   writeFileSync(path.join(root,'.gitignore'), '.doc-vader/runtime/\n' + (fault === 'ignored-complete' ? `${record}\n` : ''));
   if (fault.startsWith('config-')) {
     const cfg = '.doc-vader/backlog-consumer.json';
@@ -78,6 +89,7 @@ function project(pr?: string, fault = '') {
   if (fault === 'omitted-parent') git('sparse-checkout','set','--no-cone','/*','!/backlog/records');
   mkdirSync(path.join(root,fault === 'omitted-parent' ? 'backlog' : 'backlog/records'),{recursive:true});
   writeFileSync(path.join(root,wi),'---\nid: wi-123\ntitle: Example\ntype: work-item\nsubtype: task\npriority: medium\nlifecycle: active\nstatus: ready\nstatus_reason: auto\ntags: [afk]\n---\n\nExample\n');
+  if (lintFixture) writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('id: wi-123','$schema: schemas/work-management/frontmatter/work-item.json\nid: wi-123'));
   if (pr) writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('tags: [afk]',`tags: [afk]\nlinks:\n  pull_requests: ['${pr}']`));
   if (fault.endsWith('complete')) {
     if (fault === 'symlink-complete') {
@@ -86,6 +98,19 @@ function project(pr?: string, fault = '') {
     } else if (!fault.startsWith('config-')) writeFileSync(path.join(root,record),evidence);
     writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('  pull_requests:',"  evidence: ['[[record-ci]]']\n  pull_requests:"));
     if (fault !== 'ignored-complete' && !fault.startsWith('config-')) git('add',record);
+  }
+  const recovery = fault.startsWith('recover-');
+  if (recovery) {
+    // The linked WI is inherited from staging, not a PR input; main sees unrelated history.
+    git('branch','main','staging');
+    writeFileSync(path.join(root,'staging-only.txt'),'unrelated\n');
+    if (fault !== 'recover-ready') writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('status: ready','status: paused'));
+    if (fault === 'recover-ambiguous-link') writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace("pull/91']","pull/91', 'https://github.com/example/repo/pull/92']"));
+    git('add',wi,'staging-only.txt'); git('commit','-m','stage linked WI'); git('branch','-f','staging');
+    git('branch','other-target','staging');
+    if (fault === 'recover-rename') git('mv','staging-only.txt','renamed.txt');
+    if (fault.includes('eol-')) writeFileSync(path.join(root,'.git/info/attributes'),`${record} text\n`);
+    writeFileSync(path.join(root,record),fault.endsWith('crlf-to-lf') ? evidence.replaceAll('\n','\r\n') : evidence); git('add',record);
   }
   const extraInput = fault === 'gitlink' ? 'module' : 'dependency.txt';
   let replacement: string | undefined;
@@ -108,9 +133,19 @@ function project(pr?: string, fault = '') {
     writeFileSync(path.join(root,'.git/info/exclude'),`${wi}\n`);
     writeFileSync(path.join(root,'feature.txt'),'Fixture change\n'); git('add','feature.txt');
   } else git('add',wi);
+  // Unsupported Git names need not be legal filenames on this host.
+  const diffPlaceholder = 'ordinary input.txt';
+  if (publishedInput) { writeFileSync(path.join(root,diffPlaceholder),'changed input\n'); git('add','--',diffPlaceholder); }
   git('commit','-m','feature');
   if (fault.startsWith('omitted-alias')) git('sparse-checkout','set','--no-cone','/*',`!/${inherited}`);
   if (fault === 'omitted-record') git('sparse-checkout','set','--no-cone','/*',`!/${record}`);
+  if (fault === 'recover-stale-base') git('branch','-f','staging',git('commit-tree','staging^{tree}','-p','staging','-m','advance target'));
+  if (fault === 'recover-ambiguous-base') {
+    const sibling = git('commit-tree','HEAD^{tree}','-p','staging','-m','sibling');
+    const target = git('commit-tree','staging^{tree}','-p','HEAD','-p',sibling,'-m','target merge');
+    git('reset','--soft',git('commit-tree','HEAD^{tree}','-p',sibling,'-p','HEAD','-m','source merge'));
+    git('branch','-f','staging',target);
+  }
   const repo = { id: 19, full_name: 'example/repo' }, url = 'https://github.com/example/repo/pull/91';
   const meta = {id:77,number:91,state:'open',html_url:url,head:{ref:'feature/123',sha:git('rev-parse','HEAD'),repo},base:{ref:'staging',sha:git('rev-parse','staging'),repo}};
   const remote = path.join(root,'.git','fixture.git'); git('clone','--bare',root,remote);
@@ -119,6 +154,17 @@ function project(pr?: string, fault = '') {
     const fs=require('node:fs'), write=fs.promises.writeFile, fault=${JSON.stringify(fault)};
     fs.promises.writeFile=async (file,...args)=>{
       await write(file,...args);
+      if(fault.startsWith('recover-terminal-') && file===require('node:path').resolve(${JSON.stringify(wi)})) {
+        const victim = fault.includes('input') ? ${JSON.stringify(record)} : file;
+        if(fault.endsWith('extra-edit')) fs.writeFileSync('unexpected.txt','concurrent work');
+        if(fault.endsWith('hidden-edit')) exec('git',['update-index','--assume-unchanged',victim]);
+        if(fault.includes('eol-')) {
+          fs.writeFileSync(victim,fs.readFileSync(victim,'utf8').replace(/\\r?\\n/g,fault.endsWith('to-crlf')?'\\r\\n':'\\n'));
+          exec('git',['add','--',victim],{stdio:'ignore'}); // Same normalized blob, refreshed index stat.
+        }
+        else if(fault.endsWith('delete')) fs.unlinkSync(victim);
+        else fs.appendFileSync(victim,'concurrent edit\\n');
+      }
       if(file===require('node:path').resolve(${JSON.stringify(record)}) && args[1]?.flag==='wx') {
         if(fault==='link-move') fs.renameSync(${JSON.stringify(wi)},'backlog/moved.md');
         if(fault==='link-edit') fs.appendFileSync(${JSON.stringify(wi)},'concurrent edit\\n');
@@ -129,11 +175,19 @@ function project(pr?: string, fault = '') {
       if(!args.includes('repos/example/repo/pulls/91')) throw Error('Unexpected provider request');
       calls++; if(${JSON.stringify(fault)}==='fork') meta.head.repo={id:30,full_name:'other/repo'};
       if(${JSON.stringify(fault)}==='stale') meta.head.sha='0'.repeat(40);
-      if(${JSON.stringify(fault)}==='offline') throw Error('offline');
+      if(fault==='offline' || fault==='recover-missing') throw Error('offline');
+      if(fault==='recover-retarget' && calls>1) meta.base.ref='other-target';
+      if(fault==='recover-moved-base' && calls>1) {
+        meta.base.sha=exec('git',['rev-parse','main'],opts).trim();
+        exec('git',['--git-dir',${JSON.stringify(remote)},'update-ref','refs/heads/staging',meta.base.sha],opts);
+      }
       if(${JSON.stringify(fault)}.startsWith('retarget') && calls>1) meta.base.ref='main';
       return JSON.stringify(meta);
     } if(bin==='git' && (args.includes('fetch') || args.includes('ls-remote'))) args=args.map(a=>a==='origin'?${JSON.stringify(remote)}:a);
     const result=exec(bin,args,opts);
+    if (${JSON.stringify(publishedInput)} && bin==='git' && args.includes('diff') && args.includes('--name-only') && args.includes('-z')) {
+      return result.split('\\0').map(p=>p===${JSON.stringify(diffPlaceholder)}?${JSON.stringify(publishedInput)}:p).join('\\0');
+    }
     // Schedule a competing publication (or a config refresh) after the final clean check.
     if(calls===2 && bin==='git' && args.includes('status') && args.includes('--ignore-submodules=none')) {
       const fs=require('node:fs');
@@ -141,11 +195,102 @@ function project(pr?: string, fault = '') {
       if(${JSON.stringify(fault)}==='record-root-change') fs.writeFileSync('.doc-vader/backlog-consumer.json', JSON.stringify({roots:{records:'elsewhere'}}));
     }
     return result; };require('node:module').syncBuiltinESMExports();`);
+  if (recovery) {
+    const store = openRuntimeSqliteStore({rootDir:root});
+    try {
+      const created_at = '2020-01-01T00:00:00.000Z';
+      store.insertClaim({schema_version:'runtime-entity/v1',claim_token:'fixture',target_type:'task',target_id:'wi-123',holder:'interrupted',created_at,expires_at:'2020-01-02T00:00:00.000Z'});
+      store.insertScopeLock({schema_version:'runtime-entity/v1',claim_token:'fixture',scope_ref:'wi:123',lock_mode:'execute',policy_name:'ExecuteLockPolicy',acquired_at:created_at,updated_at:created_at,lifecycle_state:'active'});
+      store.insertExecutionLogEntry({schema_version:'runtime-entity/v1',claim_token:'fixture',target_type:'task',target_id:'wi-123',state:'halted',reason:'blocked',created_at:new Date().toISOString(),detail:{code:'x-fixture-halted'}});
+    } finally { store.close(); }
+    return {root,git,run,token:'fixture'};
+  }
   const claim = run('work','claim','wi-123','--json'); expect(claim.status,claim.stderr).toBe(0);
   const token = JSON.parse(claim.stdout).claimToken;
   const locks = run('lock','create','--claim',token,wi,record,...(fault === 'local-wi' ? ['feature.txt'] : []),...(collision ? ['backlog/001-other.md'] : []),'--json'); expect(locks.status,locks.stderr).toBe(0);
   return {root,git,run,token};
 }
+it.each(['staging','ready'])('recovers using only published staging inputs and the mandatory inherited WI: %s', {timeout:30_000}, mode => {
+  const {run}=project('https://github.com/example/repo/pull/91',`recover-${mode}`);
+  const args=['work','recover','wi-123','--branch','feature/123','--json'];
+  const dry=run(...args,'--dry-run'); expect(dry.status,dry.stderr).toBe(0);
+  expect(JSON.parse(dry.stdout).plannedInitialLockPaths.sort()).toEqual([wi,record]);
+  const real=run(...args); expect(real.status,real.stderr).toBe(0);
+  expect(JSON.parse(real.stdout)).toMatchObject({executionLogEntry:{state:'completed'},transition:{frontmatter:{status:'ready'}}});
+});
+it.each(['wi-edit','wi-delete','input-edit','input-delete','input-hidden-edit','extra-edit'])('halts on terminal content drift: %s', {timeout:30_000}, fault => {
+  const {run,root}=project('https://github.com/example/repo/pull/91',`recover-terminal-${fault}`);
+  const result=run('work','recover','wi-123','--json');
+  expect(result.status,result.stderr).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED');
+  const victim = path.join(root,fault.startsWith('input-') ? record : wi);
+  if (fault.endsWith('delete')) expect(existsSync(victim)).toBe(false);
+  else expect(readFileSync(victim,'utf8').match(/concurrent edit/g)).toHaveLength(1);
+  const store = openRuntimeSqliteStore({rootDir:root});
+  try { expect(store.listExecutionLogEntries().map(entry => entry.state)).not.toContain('completed'); }
+  finally { store.close(); }
+});
+it('accepts an unchanged CRLF checkout of an LF input blob', {timeout:30_000}, () => {
+  const {root,run,git}=project('https://github.com/example/repo/pull/91','recover-eol-crlf-to-lf');
+  const before = readFileSync(path.join(root,record));
+  expect(before.includes('\r\n')).toBe(true); expect(git('show',`HEAD:${record}`).includes('\r\n')).toBe(false);
+  const result = run('work','recover','wi-123','--json'); expect(result.status,result.stderr).toBe(0);
+  expect(readFileSync(path.join(root,record))).toEqual(before);
+});
+it.each(['lf-to-crlf','crlf-to-lf'])('refuses a Git-clean change in covered input bytes: %s', {timeout:30_000}, conversion => {
+  const {root,run,git}=project('https://github.com/example/repo/pull/91',`recover-terminal-input-eol-${conversion}`);
+  const victim = path.join(root,record), before = readFileSync(victim);
+  const result = run('work','recover','wi-123','--json');
+  expect(readFileSync(victim)).not.toEqual(before);
+  expect(git('status','--porcelain','--',record)).toBe('');
+  expect(git('diff','--exit-code','HEAD','--',record)).toBe('');
+  expect(result.status,result.stderr).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED');
+  const store = openRuntimeSqliteStore({rootDir:root});
+  try { expect(store.listExecutionLogEntries().map(entry => entry.state)).not.toContain('completed'); }
+  finally { store.close(); }
+});
+it('plans both sides of a published rename but refuses to write the WI under rename policy', {timeout:30_000}, () => {
+  const {run,root}=project('https://github.com/example/repo/pull/91','recover-rename');
+  const before=readFileSync(path.join(root,wi));
+  const args=['work','recover','wi-123','--json'];
+  const preview=run(...args,'--dry-run'); expect(preview.status,preview.stderr).toBe(0);
+  expect(JSON.parse(preview.stdout).plannedInitialLockPaths.sort()).toEqual([wi,record,'renamed.txt','staging-only.txt']);
+  const write=run(...args); expect(write.status,write.stderr).toBe(1);
+  expect(readFileSync(path.join(root,wi))).toEqual(before);
+});
+it.each(['wrong-branch','requested-branch','moved-base','retarget','stale-base','missing','ambiguous-link','ambiguous-base','dirty','removed-link','moved-wi','type-change','sparse-relocation'])('linked recovery refuses %s before force, reclaim or writes', {timeout:30_000}, fault => {
+  const {root,git,run}=project('https://github.com/example/repo/pull/91',`recover-${fault}`);
+  const relocated = ['moved-wi','type-change','sparse-relocation'].includes(fault);
+  const selected = relocated ? 'backlog/123-moved.md' : wi;
+  if (fault === 'moved-wi') git('mv',wi,selected);
+  if (fault === 'type-change' || fault === 'sparse-relocation') {
+    writeFileSync(path.join(root,selected),readFileSync(path.join(root,wi)));
+    writeFileSync(path.join(root,'.git/info/exclude'),`${selected}\n`);
+    if (fault === 'type-change') {
+      rmSync(path.join(root,wi)); symlinkSync(path.basename(selected),path.join(root,wi));
+      expect(git('diff','--name-status','HEAD')).toBe(`T\t${wi}`);
+    } else {
+      git('sparse-checkout','set','--no-cone','/*',`!/${wi}`);
+      expect(existsSync(path.join(root,wi))).toBe(false); expect(git('status','--porcelain')).toBe('');
+    }
+  }
+  const target = path.join(root,selected);
+  if (fault === 'wrong-branch') git('switch','-c','same-commit-different-source');
+  if (fault === 'dirty') { writeFileSync(path.join(root,record),'local'); git('add',record); }
+  if (fault === 'removed-link' || relocated) writeFileSync(target,readFileSync(target,'utf8').replace(/  pull_requests:.+\n/,''));
+  const state = () => {
+    const store=openRuntimeSqliteStore({rootDir:root});
+    try { return [store.listClaims(),store.listLocks(),store.listScopeLocks(),store.listExecutionLogEntries(),readFileSync(target),readFileSync(path.join(root,record)),git('status','--porcelain'),existsSync(path.join(root,'.doc-vader/runtime/recovery-checkpoints'))]; }
+    finally { store.close(); }
+  };
+  const before=state();
+  for (const extra of [['--dry-run'],[]]) {
+    const result=run('work','recover','wi-123','--force','reconcile','--json',...(fault==='requested-branch'?['--branch','not-published']:[]),...extra);
+    expect(result.status,result.stderr).toBe(1); expect(state()).toEqual(before);
+    if (fault === 'moved-base') git('--git-dir=.git/fixture.git','update-ref','refs/heads/staging',git('rev-parse','staging'));
+  }
+});
 it('fails closed before evidence writes if local edits drift from the provider head', { timeout: 30_000 }, () => {
   const { root,run,token } = project('https://github.com/example/repo/pull/91');
   const target = path.join(root,wi), dirty = readFileSync(target,'utf8')+'uncommitted\n'; writeFileSync(target,dirty);
@@ -240,6 +385,181 @@ it.each(['complete dry-run','complete write','set','record'])('rejects an inheri
   expect(readFileSync(path.join(root,wi))).toEqual(before);
   expect(git('status','--porcelain')).toBe('');
 });
+it.each(['lint-complete','failed-complete','fenced-complete','scan-complete'])('lints completed evidence against the published Record, not workspace prose or edits: %s', {timeout:30_000}, fault => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  git('update-ref','refs/remotes/origin/feature/123','HEAD');
+  git('update-ref','refs/remotes/origin/staging','staging');
+  const done=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(done.status,done.stderr).toBe(0);
+  const file=path.join(root,wi), terminal=readFileSync(file,'utf8');
+  const lint=(text: string, valid: boolean) => {
+    writeFileSync(file,text);
+    const result=run('work-management','lint-frontmatter',wi);
+    expect(result.status,result.stdout+result.stderr).toBe(valid ? 0 : 1);
+    if (!valid) expect(result.stderr).toContain('[error] /body: Work item is terminal');
+  };
+  const auditNote='- 2026-12-06: Closed as completed with evidence in backlog/audit/auditing-backlog-report.json.';
+  if (fault!=='lint-complete') {
+    writeFileSync(path.join(root,record),readFileSync(path.join(root,record),'utf8').replace(/\n(fail|```\npass\n```)\n/,'\npass\n'));
+    lint(terminal,false);
+    if (fault!=='failed-complete') return;
+    lint(terminal+'\n'+auditNote+'\n',true);
+    const {data,content}=matter(terminal);
+    delete data.transition_receipts;
+    delete data.links.evidence;
+    const noEvidence=matter.stringify(content,data);
+    lint(noEvidence,false);
+    lint(noEvidence+'\n'+auditNote+'\n',true);
+    const definition='[report]: backlog/audit/auditing-backlog-report.json';
+    for (const indent of ['', '  ', '    ']) lint(`${noEvidence}\n${auditNote}\n\n${indent}${definition}\n`,true);
+    lint(`${noEvidence}\n- ${definition}\n\n  ${auditNote.slice(2)}\n`,true);
+    lint(`${noEvidence}\n${auditNote}\n\n  ${definition}\n\n## Evidence\n\n[See report][report]\n`,false);
+    lint(`${noEvidence}\n${auditNote.replace('- ', '* ')}\n\n  ${definition}\n`,false);
+    lint(noEvidence+'\n```\n'+auditNote+'\n```\n',false);
+  } else {
+    lint(terminal,true);
+    git('add',wi); git('commit','-m','completed transition');
+    lint(terminal,true);
+    lint(terminal.replace('  evidence:', '  reference:'),false);
+    lint(terminal.replace(/before_sha256: [a-f0-9]{64}/,'before_sha256: '+ 'a'.repeat(64)),false);
+    lint(terminal+'\n- Closed with evidence in backlog/audit/auditing-backlog-report.json.\n',false);
+    lint(terminal+'\nEvidence: backlog/audit/auditing-backlog-report.json\n',false);
+    git('update-ref','refs/remotes/origin/feature/123','staging');
+    lint(terminal,false);
+  }
+});
+
+it('does not authorize a terminal receipt using a later local-only policy rule', {timeout:30_000}, () => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91','lint-policy-complete');
+  git('update-ref','refs/remotes/origin/feature/123','HEAD'); git('update-ref','refs/remotes/origin/staging','staging');
+  const done=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(done.status,done.stderr).toBe(0);
+  const lint=()=>run('work-management','lint-frontmatter',wi);
+  expect(lint().status).toBe(0);
+  const file=path.join(root,wi), original=readFileSync(file,'utf8'), rule=JSON.parse(done.stdout).receipt.rule;
+  const policy=path.join(root,profilePath), modified=JSON.parse(readFileSync(policy,'utf8'));
+  modified.transitions.rules.find((r: {id:string}) => r.id===rule).id='local-only-terminal';
+  writeFileSync(policy,JSON.stringify(modified));
+  writeFileSync(file,original.replace(`rule: ${rule}`, 'rule: local-only-terminal'));
+  const refused=lint();
+  expect(refused.status,refused.stdout).toBe(1);
+  expect(refused.stderr).toContain('[error] /body: Work item is terminal');
+});
+
+function checkMarkdownClaims(cases: readonly (readonly [string,boolean])[]) {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91','lint-complete');
+  git('update-ref','refs/remotes/origin/feature/123','HEAD'); git('update-ref','refs/remotes/origin/staging','staging');
+  const done=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(done.status,done.stderr).toBe(0);
+  const file=path.join(root,wi), terminal=readFileSync(file,'utf8');
+  git('add',wi); git('commit','-m','canonical terminal write');
+  for (const [claim,valid] of cases) {
+    writeFileSync(file,terminal+'\n'+claim+'\n');
+    const result=run('work-management','lint-frontmatter',wi);
+    expect.soft(result.status,claim).toBe(valid ? 0 : 1);
+    if (!valid) expect.soft(result.stderr,claim).toContain('[error] /body: Work item is terminal');
+  }
+}
+
+const audit='backlog/audit/auditing-backlog-report.json';
+
+it('checks Markdown audit claims in evidence headings, lists and quotes', {timeout:30_000}, () => {
+  checkMarkdownClaims([
+    [`## Evidence: ${audit}`,false],
+    [`> - Evidence: ${audit}`,false],
+    [`## Evidence\n\n- ${audit}`,false],
+    [`- Evidence:\n  - ${audit}`,false],
+    [`- Completion evidence:\n  - ${audit}`,false],
+    [`> Completion evidence:\n>\n> ${audit}`,false],
+    [`> **Completion evidence:**\n>\n> - ${audit}`,false],
+    [`## Evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: ${audit}`,false],
+    [`[audit]: ${audit}\n\n> Completion evidence:\n>\n> - [Audit][]`,false],
+    [`## Completion evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: ${audit.replace('auditing-', 'auditing\\-')}`,false],
+    [`## Evidence\n\n[Audit report][audit]\n\n## Links\n\n[audit]: record-ci.md\n[audit]: ${audit}`,true],
+    [`## Evidence\n\n${audit.replace('auditing-', 'auditing\\-')}`,false],
+  ]);
+});
+
+it('checks Markdown audit claims in links, images and historical examples', {timeout:30_000}, () => {
+  checkMarkdownClaims([
+    [`## Evidence\n\n[Audit report](${audit.replace('auditing-', 'auditing\\-')})`,false],
+    [`## Evidence\n\n[Audit report][audit]\n\n[audit]: record-ci.md\n[audit]: ${audit}`,true],
+    [`## Evidence\n\n[Audit report][audit]\n\n[audit]: ${audit}\n[audit]: record-ci.md`,false],
+    [`## Evidence\n\n[Record][${audit}]\n\n[${audit}]: record-ci.md`,true],
+    [`## Resources\n\n[Audit report][audit]\n\n[audit]: ${audit}`,true],
+    [`![Completion evidence][report]\n\n[report]: ${audit}`,false],
+    [`![Completion evidence](${audit})`,false],
+    [`![Overview][report]\n\n[report]: ${audit}`,true],
+    [`![Completion evidence][report]\n\n[report]: chart.png`,true],
+    [`> We discussed completion evidence.\n>\n> ${audit}`,true],
+    [`Completion evidence:\n\n- See the linked Record.\n\n> Historical location: ${audit}`,true],
+    [`\`\`\`md\n## Evidence: ${audit}\n\`\`\``,true],
+  ]);
+});
+
+it('detects contiguous rendered audit paths without joining across links, images or breaks', {timeout:30_000}, () => {
+  checkMarkdownClaims([
+    ['## Evidence\n\nbacklog/*audit*/auditing-backlog-report.json',false],
+    ['## Evidence\n\n`backlog/`**audit**/auditing-backlog-report.json',false],
+    ['## Evidence\n\nbacklog/[audit](record-ci.md)/auditing-backlog-report.json',true],
+    ['## Evidence\n\nbacklog/[other][ref]audit/auditing-backlog-report.json\n\n[ref]: record-ci.md',true],
+    ['## Evidence\n\nbacklog/![plot](chart.png)audit/auditing-backlog-report.json',true],
+    ['Details  \nEvidence: backlog/audit/auditing-backlog-report.json',false],
+    ['## Evidence\n\nbacklog/  \naudit/auditing-backlog-report.json',true],
+  ]);
+});
+
+it.each(['ordinary input.txt','bad\\name','bad\tname','bad\uFFFDname'])('applies the writer’s published diff-path grammar during receipt replay: %j', {timeout:30_000}, input => {
+  const pr='https://github.com/example/repo/pull/91', valid=input==='ordinary input.txt';
+  const {root,git,run,token}=project(pr,'lint-complete',input);
+  const head=git('rev-parse','HEAD'), base=git('rev-parse','staging'), file=path.join(root,wi), raw=readFileSync(file,'utf8');
+  git('update-ref','refs/remotes/origin/feature/123',head); git('update-ref','refs/remotes/origin/staging',base);
+  if (valid) expect(run('lock','create','--claim',token,input,'--json').status).toBe(0);
+  const write=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(write.status,write.stderr).toBe(valid ? 0 : 1);
+  if (!valid) expect(JSON.parse(write.stderr).error.message).toBe('Empty or unsupported Git changeset');
+
+  // Supply a self-consistent receipt even for paths the writer would never sign off on.
+  const hash=(s: string)=>createHash('sha256').update(s).digest('hex');
+  const scope={pr,prId:77,repoId:19,source:'feature/123',head,target:'staging',base,inputs:[wi,record,input].sort(),outputs:[wi]};
+  const {data,content}=matter(raw), from={lifecycle:data.lifecycle,status:data.status,status_reason:data.status_reason};
+  const to={lifecycle:'active',status:'completed',status_reason:'completed'}, at='2026-12-06T05:00:00.000Z';
+  const receipt={item:'wi:123',at,before_sha256:hash(raw),category:'terminal',rule:'completed-from-ready',from,to,claim_sha256:hash(token),pr_scope:{...scope,digest:hash(JSON.stringify(scope))}};
+  const terminal={...data,...to,completed_date:at.slice(0,10),transition_receipts:[receipt]};
+  writeFileSync(file,'---\n'+yaml.dump(terminal,{noRefs:true,lineWidth:-1})+'---\n'+content);
+  const lint=run('work-management','lint-frontmatter',wi);
+  expect(lint.status,lint.stdout+lint.stderr).toBe(valid ? 0 : 1);
+  if (!valid) expect(lint.stderr).toContain('[error] /body: Work item is terminal');
+});
+
+it.each(['unrelated','edited','reverted','merge-reverted','wrong-output','reordered-receipt'])('requires the first WI change since the pinned preimage to be the canonical write: %s', {timeout:30_000}, history => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91','lint-complete');
+  const file=path.join(root,wi), ready=readFileSync(file,'utf8');
+  git('update-ref','refs/remotes/origin/feature/123','HEAD'); git('update-ref','refs/remotes/origin/staging','staging');
+  const done=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(done.status,done.stderr).toBe(0);
+  const terminal=readFileSync(file,'utf8');
+  const edit=['edited','reverted','merge-reverted'].includes(history);
+  if (history==='merge-reverted') git('switch','-c','side');
+  writeFileSync(file,edit ? ready+'\nintervening edit\n' : ready);
+  git('add',wi); git('commit','--allow-empty','-m','intervening commit');
+  if (history.endsWith('reverted')) { writeFileSync(file,ready); git('add',wi); git('commit','-m','restore ready bytes'); }
+  if (history==='merge-reverted') { git('switch','feature/123'); git('merge','--no-ff','-m','merge side','side'); }
+  writeFileSync(file,history==='wrong-output' ? terminal+'\nextra bytes\n' : history==='reordered-receipt' ?
+    terminal.replace(/  - item: (wi:123)\n    at: ([^\n]+)/,'  - at: $2\n    item: $1') : terminal);
+  for (const committed of [false,true]) {
+    if (committed) { git('add',wi); git('commit','-m','terminal write'); }
+    const result=run('work-management','lint-frontmatter',wi);
+    expect.soft(result.status,result.stdout+result.stderr).toBe(history==='unrelated' ? 0 : 1);
+    if (history!=='unrelated') expect.soft(result.stderr).toContain('[error] /body: Work item is terminal');
+  }
+  if (history==='unrelated') {
+    git('switch','-c','ci-merge','staging'); git('merge','--no-ff','-m','check PR merge','feature/123');
+    const result=run('work-management','lint-frontmatter',wi);
+    expect(result.status,result.stdout+result.stderr).toBe(0);
+  }
+});
+
 it('commits the pinned input/output scope with a completed transition', { timeout: 30_000 }, () => {
   const {root,run,token}=project('https://github.com/example/repo/pull/91','complete');
   const result=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
