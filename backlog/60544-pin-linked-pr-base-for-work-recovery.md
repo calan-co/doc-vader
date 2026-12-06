@@ -48,6 +48,20 @@ transition_receipts:
       status: running
       status_reason: implementation
     claim_sha256: a0c57659dd29c62cee3916687104037438a0d8f9e7026c904c8ad9030b0ba606
+  - item: wi:60544
+    at: '2026-12-06T04:54:59.907Z'
+    before_sha256: e42f6ae3c8ab2563a2332d4215b1c10225872e143125fd6edb4457ca33849e8f
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: recoverable
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: ca8c76c34435096515371b8cf254b21e9c978305305b1e0f156c464518669511
 ---
 
 ## Goal
