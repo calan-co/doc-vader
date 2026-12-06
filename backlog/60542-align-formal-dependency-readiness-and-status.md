@@ -13,8 +13,9 @@ links:
     - https://github.com/calan-co/doc-vader/pull/138
   reference:
     - '[[../docs/architecture/decisions/adr-008-work-item-governance-kernel]]'
-  evidence:
     - '[[record-20261204-105806-60542]]'
+  evidence:
+    - '[[record-20261206-092929-60542]]'
 tags:
   - afk
   - bug
@@ -78,17 +79,17 @@ Make dv work ready and dv work status agree on whether each authored formal depe
 
 ## Tasks
 
-- [ ] Verify the built CLI regression for completed, running and absent targets against the affected base and the repair.
+- [x] Verify the built CLI regression for completed, running and absent targets against the affected base and the repair.
 
-- [ ] Verify canonical endpoint resolution and shared dependency facts without losing authored relationship provenance or wikilink support.
+- [x] Verify canonical endpoint resolution and shared dependency facts without losing authored relationship provenance or wikilink support.
 
 ## Acceptance Criteria
 
-- [ ] Given an otherwise selectable AFK item and a completed target referenced by both typed body edge and path wikilink, ready includes the item with one known, satisfied dependency; status reports dependencies satisfied and runtime ready, retains both authored relationships and has no unresolved diagnostic.
+- [x] Given an otherwise selectable AFK item and a completed target referenced by both typed body edge and path wikilink, ready includes the item with one known, satisfied dependency; status reports dependencies satisfied and runtime ready, retains both authored relationships and has no unresolved diagnostic.
 
-- [ ] With a body-only typed dependency on a running target, ready excludes with dependency_blocked and status reports dependencies unsatisfied and runtime not ready; the graph resolves the target.
+- [x] With a body-only typed dependency on a running target, ready excludes with dependency_blocked and status reports dependencies unsatisfied and runtime not ready; the graph resolves the target.
 
-- [ ] With the target absent, ready excludes with dependency_state_unknown and status reports dependencies unsatisfied and runtime not ready; the formal unresolved-target diagnostic retains the original target. The persisted item status remains ready in all three controls.
+- [x] With the target absent, ready excludes with dependency_state_unknown and status reports dependencies unsatisfied and runtime not ready; the formal unresolved-target diagnostic retains the original target. The persisted item status remains ready in all three controls.
 
 ## Relationships
 
