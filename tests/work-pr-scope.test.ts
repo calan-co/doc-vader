@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, symlinkSync, 
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
+import matter from 'gray-matter';
 
 import { openRuntimeSqliteStore } from '../lib/runtime/sqlite-store.js';
 
@@ -22,7 +23,9 @@ function project(pr?: string, fault = '') {
   git('init','-b','staging'); git('config','user.name','Fixture'); git('config','user.email','fixture@example.org');
   const subjects = fault === 'notes-complete' ? '## Subject References\n\n- wi-other\n\n## Notes\n\n- wi-123' :
     fault === 'example-complete' ? '## Subject References\n\n```text\n- wi-123\n```' : '## Subject References\n\n- wi-123';
-  const evidence = `---\ntype: record\nid: record:ci\n---\n${subjects}\n`;
+  const lintFixture = ['lint-complete','failed-complete','fenced-complete','scan-complete'].includes(fault);
+  const outcome = fault === 'failed-complete' ? 'fail' : fault === 'fenced-complete' ? '```\npass\n```' : 'pass';
+  const evidence = `---\ntype: record\nid: record:ci\n${lintFixture ? `subtype: ${fault === 'scan-complete' ? 'scan' : 'test-result'}\n` : ''}---\n${subjects}\n${lintFixture ? `\n## Outcome\n\n${outcome}\n` : ''}`;
   writeFileSync(path.join(root,'.gitignore'), '.doc-vader/runtime/\n' + (fault === 'ignored-complete' ? `${record}\n` : ''));
   if (fault.startsWith('config-')) {
     const cfg = '.doc-vader/backlog-consumer.json';
@@ -80,6 +83,7 @@ function project(pr?: string, fault = '') {
   if (fault === 'omitted-parent') git('sparse-checkout','set','--no-cone','/*','!/backlog/records');
   mkdirSync(path.join(root,fault === 'omitted-parent' ? 'backlog' : 'backlog/records'),{recursive:true});
   writeFileSync(path.join(root,wi),'---\nid: wi-123\ntitle: Example\ntype: work-item\nsubtype: task\npriority: medium\nlifecycle: active\nstatus: ready\nstatus_reason: auto\ntags: [afk]\n---\n\nExample\n');
+  if (lintFixture) writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('id: wi-123','$schema: schemas/work-management/frontmatter/work-item.json\nid: wi-123'));
   if (pr) writeFileSync(path.join(root,wi),readFileSync(path.join(root,wi),'utf8').replace('tags: [afk]',`tags: [afk]\nlinks:\n  pull_requests: ['${pr}']`));
   if (fault.endsWith('complete')) {
     if (fault === 'symlink-complete') {
@@ -369,6 +373,45 @@ it.each(['complete dry-run','complete write','set','record'])('rejects an inheri
   expect(readFileSync(path.join(root,wi))).toEqual(before);
   expect(git('status','--porcelain')).toBe('');
 });
+it.each(['lint-complete','failed-complete','fenced-complete','scan-complete'])('lints completed evidence against the published Record, not workspace prose or edits: %s', {timeout:30_000}, fault => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  git('update-ref','refs/remotes/origin/feature/123','HEAD');
+  git('update-ref','refs/remotes/origin/staging','staging');
+  const done=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(done.status,done.stderr).toBe(0);
+  const file=path.join(root,wi), terminal=readFileSync(file,'utf8');
+  const lint=(text: string, valid: boolean) => {
+    writeFileSync(file,text);
+    const result=run('work-management','lint-frontmatter',wi);
+    expect(result.status,result.stdout+result.stderr).toBe(valid ? 0 : 1);
+    if (!valid) expect(result.stderr).toContain('[error] /body: Work item is terminal');
+  };
+  const auditNote='- 2026-12-06: Closed as completed with evidence in backlog/audit/auditing-backlog-report.json.';
+  if (fault!=='lint-complete') {
+    writeFileSync(path.join(root,record),readFileSync(path.join(root,record),'utf8').replace(/\n(fail|```\npass\n```)\n/,'\npass\n'));
+    lint(terminal,false);
+    if (fault!=='failed-complete') return;
+    lint(terminal+'\n'+auditNote+'\n',true);
+    const {data,content}=matter(terminal);
+    delete data.transition_receipts;
+    delete data.links.evidence;
+    const noEvidence=matter.stringify(content,data);
+    lint(noEvidence,false);
+    lint(noEvidence+'\n'+auditNote+'\n',true);
+    lint(noEvidence+'\n```\n'+auditNote+'\n```\n',false);
+  } else {
+    lint(terminal,true);
+    git('add',wi); git('commit','-m','completed transition');
+    lint(terminal,true);
+    lint(terminal.replace('  evidence:', '  reference:'),false);
+    lint(terminal.replace(/before_sha256: [a-f0-9]{64}/,'before_sha256: '+ 'a'.repeat(64)),false);
+    lint(terminal+'\n- Closed with evidence in backlog/audit/auditing-backlog-report.json.\n',false);
+    lint(terminal+'\nEvidence: backlog/audit/auditing-backlog-report.json\n',false);
+    git('update-ref','refs/remotes/origin/feature/123','staging');
+    lint(terminal,false);
+  }
+});
+
 it('commits the pinned input/output scope with a completed transition', { timeout: 30_000 }, () => {
   const {root,run,token}=project('https://github.com/example/repo/pull/91','complete');
   const result=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);

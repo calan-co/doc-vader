@@ -9,7 +9,13 @@ import {
   resolve,
   sep,
 } from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { remark } from "remark";
+import { parseDocumentFrontmatter } from "../work/projection.js";
+import { pinnedBlob } from "../work/pull-request-scope.js";
+import { canonicalizeWorkItemScopeRef } from "../work/scope-ref.js";
 import yaml from "js-yaml";
 import { Ajv as LegacyAjv } from "ajv";
 import type { ValidateFunction } from "ajv";
@@ -949,6 +955,97 @@ function isWorkManagementWorkItemSchema(
   );
 }
 
+// Deprecated compatibility route. A Record must not excuse a malformed audit-location claim.
+function legacyAuditEvidence(body: string, evidence: unknown): "valid" | "invalid" | "absent" {
+  const location = "backlog/audit/auditing-backlog-report.json";
+  let valid = false;
+  if (body.includes(location)) {
+    const lines = body.split(/\r?\n/);
+    const pattern = /^- \d{4}-\d{2}-\d{2}: Closed as \w+ with evidence in backlog\/audit\/auditing-backlog-report\.json\.$/;
+    for (const node of remark().parse(body).children) {
+      // Code examples and block quotes are not the author's closure note.
+      const entries = node.type === 'list' ? node.children : node.type === 'paragraph' ? [node] : [];
+      for (const entry of entries) {
+        if (!entry.position) continue;
+        const text = lines.slice(entry.position.start.line - 1, entry.position.end.line).join('\n');
+        if (!text.includes(location) || !/\bevidence\b|\bclosed as\b/i.test(text)) continue;
+        if (!pattern.test(text)) return 'invalid';
+        valid = true;
+      }
+    }
+  }
+  if (valid) return 'valid';
+  return Array.isArray(evidence) && evidence.some(ref => typeof ref === 'string' && ref.includes(location)) ? 'invalid' : 'absent';
+}
+
+function passingTestBody(body: string, id: string): boolean {
+  let section: string | undefined, outcomes = 0, values = 0, pass = false, subject = false;
+  for (const node of remark().parse(body).children) {
+    if (node.type === 'heading') {
+      const [label] = node.children;
+      section = node.depth === 2 && node.children.length === 1 && label.type === 'text' ? label.value : undefined;
+      if (section === 'Outcome') outcomes++;
+    } else if (section === 'Outcome') {
+      values++;
+      pass = node.type === 'paragraph' && node.children.length === 1 && node.children[0].type === 'text' && node.children[0].value === 'pass';
+    } else if (section === 'Subject References' && node.type === 'list' && !node.ordered) {
+      subject ||= node.children.some(item => {
+        const [p] = item.children;
+        return item.children.length === 1 && p.type === 'paragraph' && p.children.length === 1 && p.children[0].type === 'text' && p.children[0].value === id;
+      });
+    }
+  }
+  return outcomes === 1 && values === 1 && pass && subject;
+}
+
+// Replay the receipt using local Git objects and fetched origin refs, never a live claim or provider.
+function publishedTestEvidence(file: string, current: ReturnType<typeof parseFrontmatter>, profile: CompiledTransitionProfile): boolean {
+  try {
+    const root = process.cwd(), wi = toPosixPath(relative(root, file));
+    const git = (...args: string[]) => execFileSync('git', ['--no-replace-objects', ...args], {cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe']});
+    const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+    const r = current.transition_receipts?.at(-1), s = r?.pr_scope;
+    if (current.status !== 'completed' || current.lifecycle !== 'active' || r?.category !== 'terminal' || r.item !== canonicalizeWorkItemScopeRef(current.id) || !/^[a-f0-9]{64}$/.test(r.claim_sha256) || !s) return false;
+    if (!/^backlog\/[^./\\][^/\\]*\.md$/.test(wi) || realpathSync(file) !== file || !isDeepStrictEqual(s.outputs,[wi])) return false;
+    const {pr,prId,repoId,source,head,target,base,inputs,outputs} = s;
+    const repo = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/[1-9]\d*$/.exec(pr)?.[1];
+    if (!repo || !isDeepStrictEqual(current.links?.pull_requests,[pr]) || !Number.isSafeInteger(prId) || prId < 1 || !Number.isSafeInteger(repoId) || repoId < 1 || source === target || ![head,base].every(oid => /^[a-f0-9]{40}$/.test(oid))) return false;
+    if (hash(JSON.stringify({pr,prId,repoId,source,head,target,base,inputs,outputs})) !== s.digest) return false;
+    const origin = git('remote','get-url','origin').trim().replace(/\.git$/, '');
+    if (![ `https://github.com/${repo}`, `git@github.com:${repo}`, `ssh://git@github.com/${repo}` ].includes(origin)) return false;
+    for (const [branch,oid] of [[source,head],[target,base]]) {
+      git('check-ref-format',`refs/heads/${branch}`);
+      git('merge-base','--is-ancestor',oid,`refs/remotes/origin/${branch}`);
+    }
+    git('merge-base','--is-ancestor',head,'HEAD');
+    const mergeBase = git('merge-base','--all',base,head).trim();
+    if (!/^[a-f0-9]{40}$/.test(mergeBase)) return false;
+    const diff = git('diff','--no-ext-diff','--no-renames','--ignore-submodules=none','--name-only','-z',mergeBase,head,'--').split('\0').filter(Boolean).sort();
+    if (!diff.length || !isDeepStrictEqual(diff,inputs)) return false;
+    const bytes = pinnedBlob(root,head,wi);
+    if (!bytes || hash(bytes) !== r.before_sha256) return false;
+    const before = parseDocumentFrontmatter(bytes.toString(),true).data;
+    const tuple = (fm: typeof current) => ({lifecycle:fm.lifecycle,status:fm.status,status_reason:fm.status_reason});
+    if (before.type !== 'work-item' || before.id !== current.id || !isDeepStrictEqual(before.links,current.links) || !isDeepStrictEqual(before.transition_receipts ?? [],current.transition_receipts.slice(0,-1)) || !isDeepStrictEqual(r.from,tuple(before)) || !isDeepStrictEqual(r.to,tuple(current))) return false;
+    const edge = evaluateTransition(resolveStateVector(profile,before),resolveStateVector(profile,current),profile.transitions);
+    if (!edge.allowed || edge.matchedRuleId !== r.rule || !profile.transitions.rules.some(rule => rule.id === r.rule && rule.edgeCategory === 'terminal')) return false;
+    const config = pinnedBlob(root,head,'.doc-vader/backlog-consumer.json');
+    const records = (config && JSON.parse(config.toString()).roots?.records) ?? 'backlog/records';
+    if (typeof records !== 'string' || isAbsolute(records) || records.includes('\\') || records.split('/').some(p => !p || p === '.' || p === '..')) return false;
+    return Array.isArray(before.links.evidence) && before.links.evidence.some((ref: unknown) => {
+      if (typeof ref !== 'string') return false;
+      const slug = /^(?:\[\[record-([a-z0-9]+(?:[-_][a-z0-9]+)*)\]\]|record:([a-z0-9]+(?:[-_][a-z0-9]+)*))$/i.exec(ref);
+      if (!slug) return false;
+      const id = slug[1] ?? slug[2], blob = pinnedBlob(root,head,`${records}/record-${id}.md`);
+      if (!blob) return false;
+      const {data,content} = parseDocumentFrontmatter(blob.toString(),true);
+      return data.type === 'record' && data.id === `record:${id}` && data.subtype === 'test-result' && passingTestBody(content,before.id);
+    });
+  } catch {
+    return false;
+  }
+}
+
 function describeState(
   profile: CompiledTransitionProfile,
   frontmatter: Record<string, unknown>,
@@ -1278,16 +1375,13 @@ export function validateFrontmatter(args = process.argv.slice(2)): boolean {
             });
           }
 
-          const evidenceNotePattern = new RegExp(
-            String.raw`^- \d{4}-\d{2}-\d{2}: Closed as \w+ with evidence in backlog\/audit\/auditing-backlog-report\.json\.$`,
-            "m",
-          );
-          if (!evidenceNotePattern.test(content)) {
+          const legacy = legacyAuditEvidence(parseDocumentFrontmatter(content,true).content, frontmatter.links?.evidence);
+          if (legacy === "invalid" || (legacy === "absent" && !publishedTestEvidence(filePath,frontmatter,transitionProfile))) {
             diagnostics.push({
               code: "closed-missing-evidence-note",
               path: "/body",
               message:
-                "Work item is terminal but missing the required timestamped evidence note",
+                "Work item is terminal but lacks a verified published passing test Record or valid legacy audit evidence note",
               severity: "error",
             });
           }
