@@ -9,6 +9,7 @@ id: wi-60545
 title: Split the serial Markdown audit cases within the Node 22 test budget
 subtype: bug
 priority: high
+tags: [afk]
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/146
