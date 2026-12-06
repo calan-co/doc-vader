@@ -22,6 +22,7 @@
 
 - Always use the owning claim and lock every output path for claim-backed writes (for `dv work record`, both the new Record and the linked Work Item).
 - Never directly edit or format a locked path, or run a checkout or rebase that can change it. Claims and path locks serialize cooperating Doc-Vader writers; they do not block other filesystem writers. If ownership is unclear, stop and ask the claim holder before writing.
+- Exception: with explicit current-turn user authorization, the active claim holder may directly edit only its own active claim-locked implementation output paths. It must not edit other locked paths, perform a checkout/rebase that changes locked files, or bypass lifecycle, validation, review, or merge gates.
 
 **NEVER modify, disable, or bypass any explicitly applied constraint without explicit written approval in the current conversation turn.** This includes:
 
