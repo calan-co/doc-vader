@@ -3,13 +3,14 @@ type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
 $content_schema: schemas/work-management/content/work-item.json
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 id: wi-60545
 title: Split the serial Markdown audit cases within the Node 22 test budget
 subtype: bug
 priority: high
-tags: [afk]
+tags:
+  - afk
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/146
@@ -27,6 +28,20 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60545
+    at: '2026-12-06T07:24:42.473Z'
+    before_sha256: 0078952952bd6ecc5a8c5b26fa48f87ca94523931662c84024cd91d8182c463a
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: 288c5464fa91544ab91de0e82fb01b78b205ee8329673983ea61004a7019882e
 ---
 
 ## Goal
