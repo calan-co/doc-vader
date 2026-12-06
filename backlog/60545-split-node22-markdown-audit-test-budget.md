@@ -5,8 +5,8 @@ title: Split the serial Markdown audit cases within the Node 22 test budget
 type: work-item
 subtype: bug
 lifecycle: active
-status: running
-status_reason: implementation
+status: completed
+status_reason: completed
 priority: high
 links:
   pull_requests:
@@ -44,6 +44,44 @@ transition_receipts:
       status: running
       status_reason: implementation
     claim_sha256: 288c5464fa91544ab91de0e82fb01b78b205ee8329673983ea61004a7019882e
+  - item: wi:60545
+    at: '2026-12-06T08:12:04.885Z'
+    before_sha256: ff88d56787544715950d09cf8a18e0ff0687fa688c8108466d90c3c23d18fcf6
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 288c5464fa91544ab91de0e82fb01b78b205ee8329673983ea61004a7019882e
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/146
+      prId: 5660634464
+      repoId: 1095948626
+      source: pilot-readiness/wi60544-pr-base-recovery
+      head: 4d2b6a0ed73f6af336fb554907bc3a0268c0d934
+      target: staging
+      base: 6b198b5c17acaf8b2e2c4e5209bc8da50be66c91
+      inputs:
+        - .changeset/pin-linked-recovery.md
+        - backlog/60544-pin-linked-pr-base-for-work-recovery.md
+        - backlog/60545-split-node22-markdown-audit-test-budget.md
+        - backlog/records/record-wi60544-pr146-recovery-tests.md
+        - backlog/records/record-wi60545-node22-markdown-audit.md
+        - cli/doc-vader.ts
+        - lib/task/recover.ts
+        - lib/work-management/frontmatter-lint.ts
+        - lib/work-management/index.ts
+        - lib/work/pull-request-scope.ts
+        - tests/work-pr-scope.test.ts
+      outputs:
+        - backlog/60545-split-node22-markdown-audit-test-budget.md
+      digest: 5ede2c54d11b93af8b72dad6669a3376ea72eca3b54c000201b33aa6c6d5c641
+completed_date: '2026-12-06'
 ---
 
 ## Goal
