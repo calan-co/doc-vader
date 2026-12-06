@@ -6,8 +6,7 @@ export function stripInlineCode(value: string): string {
 }
 
 export function stripWikiLink(value: string): string {
-  const withoutBrackets = value
-    .trim()
+  const withoutBrackets = stripInlineCode(value)
     .replace(/^\[\[/u, "")
     .replace(/\]\]$/u, "");
   const target = withoutBrackets.split("|", 1)[0] ?? "";

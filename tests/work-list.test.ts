@@ -81,14 +81,21 @@ status: ready`,
 title: Backlog Item
 type: work-item
 lifecycle: active
-status: ready`,
+status: ready
+links:
+  depends_on: ['[[wi-99]]']`,
       );
+      await writeTask(root, "99-dependency.md", `id: wi-99
+title: Dependency
+type: work-item
+lifecycle: active
+status: completed`);
 
       const projectSpy = vi.spyOn(projectionModule, "projectWorkGraph");
       const tasks = await listWorkModels({ rootDir: root });
 
       expect(projectSpy).toHaveBeenCalledTimes(1);
-      expect(tasks.map((task) => task.id)).toEqual(["wi-100"]);
+      expect(tasks).toMatchObject([{ id: "wi-100", dependencies: [{ id: "wi-99", satisfied: true }] }]);
     } finally {
       vi.restoreAllMocks();
       await fs.rm(root, { recursive: true, force: true });

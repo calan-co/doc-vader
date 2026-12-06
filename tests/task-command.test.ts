@@ -4281,6 +4281,67 @@ links:
     }
   });
 
+  it.each([
+    ["completed", "[[219-target]]"],
+    ["completed", "[[../backlog/219-target.md]]"],
+    ["running", ""],
+    ["absent", ""],
+  ])("built work ready and status agree: %s typed dependency (wikilink: '%s')", async (state, wiki) => {
+    const root = await mkTmpRoot();
+    try {
+      const typed = "`work-item:219`";
+      await writeTask(root, "220-dependent.md", `id: wi-220
+title: Dependent
+type: work-item
+lifecycle: active
+status: ready
+status_reason: prioritized
+tags: [afk]${wiki ? `\nlinks:\n  depends_on: ['${wiki}']` : ""}`,
+        `## Relationships\n\n- \`depends_on\`: ${typed}\n`);
+      if (state !== "absent") {
+        await writeTask(root, "219-target.md", `id: wi-219
+title: Target
+type: work-item
+lifecycle: active
+status: ${state}
+status_reason: ${state === "completed" ? "completed\ncompleted_date: '2026-06-30'" : "implementation"}
+tags: [afk]`);
+      }
+      const work = (...args: string[]) => JSON.parse(execFileSync(process.execPath,
+        [path.resolve(__dirname, "../dist/cli/doc-vader.js"), "work", ...args, "--json"],
+        { cwd: root, encoding: "utf8" }));
+      const dependent = path.join(root, "backlog/220-dependent.md");
+      const original = await fs.readFile(dependent, "utf8");
+      const ready = work("ready");
+      const status = work("status", "wi-220");
+      expect(await fs.readFile(dependent, "utf8")).toBe(original);
+      expect(status).toMatchObject({
+        status: "ready", validation: { isReady: true, dependenciesSatisfied: state === "completed" },
+        runtime: { markdownReady: state === "completed", ready: state === "completed" },
+      });
+      expect(status.graph.diagnostics.projection).toEqual(state === "absent" ? [{
+        scope: "formal", sourceKey: "depends_on", target: typed,
+        classification: "unresolved", reasonCode: "unresolved-target",
+      }] : []);
+      if (state === "completed") {
+        expect(ready.candidates).toMatchObject([{ id: "wi-220", dependencies: [{
+          id: "wi-219", ref: wiki, stateKnown: true, satisfied: true,
+        }] }]);
+        expect(status.graph.relationships).toEqual([wiki, typed].sort((a, b) => a.localeCompare(b))
+          .map(target => ({ type: "depends_on", target })));
+      } else {
+        expect(ready.candidates).toEqual([]);
+        expect(ready.exclusions).toContainEqual(expect.objectContaining({ id: "wi-220",
+          reasons: [expect.objectContaining({ code: state === "running" ? "dependency_blocked" : "dependency_state_unknown",
+            details: { dependencies: [expect.objectContaining({ stateKnown: state === "running", satisfied: false })] },
+          })],
+        }));
+      }
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("uses projected depends_on relationships during ready selection", async () => {
     const root = await mkTmpRoot();
     try {
