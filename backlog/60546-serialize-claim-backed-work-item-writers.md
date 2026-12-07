@@ -4,9 +4,9 @@ id: wi-60546
 title: Serialize claim-backed Work Item writers
 type: work-item
 subtype: task
-lifecycle: draft
-status: draft
-status_reason: awaiting-approval
+lifecycle: active
+status: ready
+status_reason: prioritized
 priority: high
 links:
   evidence:
@@ -14,6 +14,20 @@ links:
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
+transition_receipts:
+  - item: wi:60546
+    at: '2026-12-07T06:19:59.556Z'
+    before_sha256: 15da5b1be002b3898a26d335c55c04d1067a41eeec88d8d03b5768801a607b3e
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
