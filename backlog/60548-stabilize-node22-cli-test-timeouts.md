@@ -5,8 +5,8 @@ title: Stabilize two built-CLI test timeouts on Node 22 macOS
 type: work-item
 subtype: bug
 lifecycle: active
-status: running
-status_reason: implementation
+status: completed
+status_reason: completed
 priority: high
 links:
   pull_requests:
@@ -45,6 +45,38 @@ transition_receipts:
       status: running
       status_reason: implementation
     claim_sha256: dc45d44d302703193a91e4a9b0dba55d83adae872cc69c42f087344cf3fab55c
+  - item: wi:60548
+    at: '2026-12-07T23:31:21.149Z'
+    before_sha256: e7a47af98ac0399033dae1dc3a2e178ee7346fd31cf4645ae329470e52d36f38
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: dc45d44d302703193a91e4a9b0dba55d83adae872cc69c42f087344cf3fab55c
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/155
+      prId: 5699886400
+      repoId: 1095948626
+      source: pilot-readiness/wi60548-timeout-repair
+      head: fdb3353ace047b34e763ede49c74dca98c06447f
+      target: staging
+      base: 07d4a8634394ec4a6dd56b047582303059b66f28
+      inputs:
+        - backlog/60548-stabilize-node22-cli-test-timeouts.md
+        - backlog/records/record-20261207-111338-60548.md
+        - backlog/records/record-wi60548-pr155-node22-tests.md
+        - tests/task-command.test.ts
+        - tests/work-pr-scope.test.ts
+      outputs:
+        - backlog/60548-stabilize-node22-cli-test-timeouts.md
+      digest: 5d1295ddd1bdf46f40801ce88a6b2b174ea4627be0bda88d5f55fb835912b976
+completed_date: '2026-12-07'
 ---
 
 ## Goal
