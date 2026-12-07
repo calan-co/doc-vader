@@ -5,8 +5,8 @@ title: Stabilize two built-CLI test timeouts on Node 22 macOS
 type: work-item
 subtype: bug
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 priority: high
 links:
   evidence:
@@ -28,6 +28,20 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60548
+    at: '2026-12-07T20:41:24.644Z'
+    before_sha256: 08229c76ca45400afdeb0969573f2454c9b0f8f210d31809d2973473b352e8ba
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: dc45d44d302703193a91e4a9b0dba55d83adae872cc69c42f087344cf3fab55c
 ---
 
 ## Goal
