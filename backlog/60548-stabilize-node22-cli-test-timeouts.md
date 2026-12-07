@@ -13,6 +13,7 @@ links:
     - https://github.com/calan-co/doc-vader/pull/155
   evidence:
     - '[[record-20261207-111338-60548]]'
+    - '[[record-wi60548-pr155-node22-tests]]'
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
