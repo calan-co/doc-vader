@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-07'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/155
@@ -76,7 +77,6 @@ transition_receipts:
       outputs:
         - backlog/60548-stabilize-node22-cli-test-timeouts.md
       digest: 5d1295ddd1bdf46f40801ce88a6b2b174ea4627be0bda88d5f55fb835912b976
-completed_date: '2026-12-07'
 ---
 
 ## Goal
