@@ -1,16 +1,19 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60548'
-title: 'Stabilize two built-CLI test timeouts on Node 22 macOS'
-subtype: 'bug'
-priority: 'high'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60548
+title: Stabilize two built-CLI test timeouts on Node 22 macOS
+type: work-item
+subtype: bug
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
+links:
+  evidence:
+    - '[[record-20261207-111338-60548]]'
 tags:
-  - 'afk'
+  - afk
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal
