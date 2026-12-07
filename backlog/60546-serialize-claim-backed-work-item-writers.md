@@ -1,16 +1,19 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60546'
-title: 'Serialize claim-backed Work Item writers'
-subtype: 'task'
-priority: 'high'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60546
+title: Serialize claim-backed Work Item writers
+type: work-item
+subtype: task
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
+links:
+  evidence:
+    - '[[record-20261207-061631-60546]]'
 tags:
-  - 'afk'
+  - afk
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal
