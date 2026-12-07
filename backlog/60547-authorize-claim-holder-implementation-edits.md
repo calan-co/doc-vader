@@ -1,16 +1,19 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60547'
-title: 'Authorize direct implementation edits by the active claim holder'
-subtype: 'task'
-priority: 'high'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60547
+title: Authorize direct implementation edits by the active claim holder
+type: work-item
+subtype: task
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
+links:
+  evidence:
+    - '[[record-20261207-070317-60547]]'
 tags:
-  - 'afk'
+  - afk
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal
