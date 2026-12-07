@@ -4,9 +4,9 @@ id: wi-60548
 title: Stabilize two built-CLI test timeouts on Node 22 macOS
 type: work-item
 subtype: bug
-lifecycle: draft
-status: draft
-status_reason: awaiting-approval
+lifecycle: active
+status: ready
+status_reason: prioritized
 priority: high
 links:
   evidence:
@@ -14,6 +14,20 @@ links:
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
+transition_receipts:
+  - item: wi:60548
+    at: '2026-12-07T11:16:34.387Z'
+    before_sha256: 040ee3e6cc5dde83f0417ed60f9103349e8d74154ebb098c5b581002ded8f211
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
