@@ -4,9 +4,9 @@ id: wi-60547
 title: Authorize direct implementation edits by the active claim holder
 type: work-item
 subtype: task
-lifecycle: draft
-status: draft
-status_reason: awaiting-approval
+lifecycle: active
+status: ready
+status_reason: prioritized
 priority: high
 links:
   evidence:
@@ -14,6 +14,20 @@ links:
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
+transition_receipts:
+  - item: wi:60547
+    at: '2026-12-07T07:04:44.913Z'
+    before_sha256: f3f5d04766919962b0b5da186cc967f994ba90c0c10b62ce5fdb0d55c66fc809
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
