@@ -57,17 +57,17 @@ Keep the Markdown audit and claim-backed Record checks within their individual t
 
 ## Tasks
 
-- [ ] In `tests/work-pr-scope.test.ts:483`, split only the second Markdown-only group (links, images and historical examples) into two named tests: cases 1–6, then 7–12. Use the same helper and retain the existing 30-second timeout on each resulting test.
+- [x] In `tests/work-pr-scope.test.ts:483`, split only the second Markdown-only group (links, images and historical examples) into two named tests: cases 1–6, then 7–12. Use the same helper and retain the existing 30-second timeout on each resulting test.
 
-- [ ] In `tests/task-command.test.ts:4625`, set a 15-second timeout only on ‘creates and links task evidence from a claim payload’, matching the nearby real claim/Record tests. Leave its body unchanged.
+- [x] In `tests/task-command.test.ts:4625`, set a 15-second timeout only on ‘creates and links task evidence from a claim payload’, matching the nearby real claim/Record tests. Leave its body unchanged.
 
 ## Acceptance Criteria
 
-- [ ] Compare against `3d7bf180`: the first Markdown group is untouched; all 12 cases in the second run exactly once, in their original order, with the same inputs, expected outcomes, assertions and serial built-CLI calls.
+- [x] Compare against `3d7bf180`: the first Markdown group is untouched; all 12 cases in the second run exactly once, in their original order, with the same inputs, expected outcomes, assertions and serial built-CLI calls.
 
-- [ ] On Node 22 macOS, run the three affected tests by name, then both test files. Record the commands, durations and results; each Markdown half must pass within 30 seconds and the Record test within 15 seconds.
+- [x] On Node 22 macOS, run the three affected tests by name, then both test files. Record the commands, durations and results; each Markdown half must pass within 30 seconds and the Record test within 15 seconds.
 
-- [ ] Limit implementation to those two test edits. Do not change global, default or workflow timeouts; skip or retry tests; weaken assertions; or optimize the helper, fixtures or production code. Leave PR #152 and completed WI60545 unchanged.
+- [x] Limit implementation to those two test edits. Do not change global, default or workflow timeouts; skip or retry tests; weaken assertions; or optimize the helper, fixtures or production code. Leave PR #152 and completed WI60545 unchanged.
 
 ## Relationships
 
