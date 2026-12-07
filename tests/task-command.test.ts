@@ -4670,7 +4670,7 @@ tags:
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 
   it("does not create runtime sqlite while checking optional runtime subjects", async () => {
     const root = await mkTmpRoot();

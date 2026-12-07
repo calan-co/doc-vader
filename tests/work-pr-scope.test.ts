@@ -480,7 +480,7 @@ it('checks Markdown audit claims in evidence headings, lists and quotes', {timeo
   ]);
 });
 
-it('checks Markdown audit claims in links, images and historical examples', {timeout:30_000}, () => {
+it('checks Markdown audit claims in links and reference images', {timeout:30_000}, () => {
   checkMarkdownClaims([
     [`## Evidence\n\n[Audit report](${audit.replace('auditing-', 'auditing\\-')})`,false],
     [`## Evidence\n\n[Audit report][audit]\n\n[audit]: record-ci.md\n[audit]: ${audit}`,true],
@@ -488,6 +488,11 @@ it('checks Markdown audit claims in links, images and historical examples', {tim
     [`## Evidence\n\n[Record][${audit}]\n\n[${audit}]: record-ci.md`,true],
     [`## Resources\n\n[Audit report][audit]\n\n[audit]: ${audit}`,true],
     [`![Completion evidence][report]\n\n[report]: ${audit}`,false],
+  ]);
+});
+
+it('checks Markdown audit claims in images and historical examples', {timeout:30_000}, () => {
+  checkMarkdownClaims([
     [`![Completion evidence](${audit})`,false],
     [`![Overview][report]\n\n[report]: ${audit}`,true],
     [`![Completion evidence][report]\n\n[report]: chart.png`,true],
