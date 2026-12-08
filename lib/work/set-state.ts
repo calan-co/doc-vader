@@ -87,7 +87,8 @@ export async function setWorkState(root: string, workId: string, opts: { status:
         if (path.resolve(root, checked.workItem.filePath) !== file) throw new Error('Terminal preflight resolved a different Work Item');
       }
       const receipt = { ...transition, ...(scope ? {pr_scope: scope} : {}) };
-      const candidate = { ...data, ...to, ...(terminal ? { completed_date: data.completed_date ?? receipt.at.slice(0, 10) } : {}), transition_receipts: [...(data.transition_receipts ?? []), receipt] };
+      const { completed_date: _completedDate, ...nonterminalData } = data;
+      const candidate = { ...(terminal ? data : nonterminalData), ...to, ...(terminal ? { completed_date: data.completed_date ?? receipt.at.slice(0, 10) } : {}), transition_receipts: [...(data.transition_receipts ?? []), receipt] };
       await check(candidate);
       const serialized = header[1] + yaml.dump(candidate, { noRefs: true, lineWidth: -1 }).replaceAll('\n', header[2]) + header[3] + old.slice(header[0].length);
       const temp = path.join(scope ? runtime : backlog, `.work-set-${randomUUID()}.tmp`);
