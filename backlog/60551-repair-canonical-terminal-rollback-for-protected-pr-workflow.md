@@ -9,6 +9,9 @@ id: wi-60551
 title: Repair canonical terminal rollback for protected PR workflow
 subtype: bug
 priority: high
+links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/160
 tags:
   - afk
   - bug
