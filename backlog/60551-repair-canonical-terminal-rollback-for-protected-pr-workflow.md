@@ -5,8 +5,8 @@ title: Repair canonical terminal rollback for protected PR workflow
 type: work-item
 subtype: bug
 lifecycle: active
-status: running
-status_reason: implementation
+status: completed
+status_reason: completed
 priority: high
 links:
   pull_requests:
@@ -47,6 +47,41 @@ transition_receipts:
       status: running
       status_reason: implementation
     claim_sha256: 5475303a76f7b77afbed6491b6e8a31d4808d2bec7e1335d228e259e10c9c9a8
+  - item: wi:60551
+    at: '2026-12-08T06:51:22.968Z'
+    before_sha256: de8effd1fa1fdd72f8f28c56873e5950f4179aed30905f97fa264c81b1fe1fb2
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 5475303a76f7b77afbed6491b6e8a31d4808d2bec7e1335d228e259e10c9c9a8
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/160
+      prId: 5706394189
+      repoId: 1095948626
+      source: pilot-readiness/wi60551-terminal-rollback-repair
+      head: 6037d49be459dec306633d8717f4d8dfae302e7f
+      target: staging
+      base: f69c777eb38a4af538907943679cba8b768823cd
+      inputs:
+        - .changeset/wi60551-terminal-rollback.md
+        - backlog/60551-repair-canonical-terminal-rollback-for-protected-pr-workflow.md
+        - backlog/audit/auditing-backlog-report.json
+        - backlog/records/record-wi-60551-final-validation.md
+        - backlog/records/record-wi-60551-validation.md
+        - lib/work/set-state.ts
+        - schemas/work-management/workflows/default/transition-profile.json
+        - tests/work-set.test.ts
+      outputs:
+        - backlog/60551-repair-canonical-terminal-rollback-for-protected-pr-workflow.md
+      digest: 040ce952bec8210acf5bbe9f5b91730f2e9ffd5a926a2eb09015d07d710d35f9
+completed_date: '2026-12-08'
 ---
 
 ## Goal
