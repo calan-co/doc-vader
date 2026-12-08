@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-08'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/159
@@ -84,7 +85,6 @@ transition_receipts:
       outputs:
         - backlog/60550-remove-unused-work-claim-graph-verification-surface.md
       digest: 9a891bc4fb9a79318db504249264341dcb1dc081836b37a542164f032db436fd
-completed_date: '2026-12-08'
 ---
 
 ## Goal
