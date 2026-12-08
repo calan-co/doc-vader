@@ -5,8 +5,8 @@ title: Remove unused Work claim graph-verification surface
 type: work-item
 subtype: task
 lifecycle: active
-status: ready
-status_reason: recoverable
+status: completed
+status_reason: completed
 priority: high
 links:
   pull_requests:
@@ -46,6 +46,45 @@ transition_receipts:
       status: running
       status_reason: reverting-for-pr-workflow
     claim_sha256: 5a65092c6d255784fa4eb17a83364a80066be23b5cd4beaf8ab848b59ac53a1f
+  - item: wi:60550
+    at: '2026-12-08T09:58:07.355Z'
+    before_sha256: 8f00139558976d8313dbb98b17a17098670c537b220ca29bed754541937529ac
+    category: terminal
+    rule: completed-from-ready
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: recoverable
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: f5003e9a6f5c2b2fd54496dadccc69e28acfee7dd30947a004ebfe434490c61a
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/159
+      prId: 5705219533
+      repoId: 1095948626
+      source: pilot-readiness/wi60550-claim-verification-removal
+      head: f1f89592d921a0b9db3de6bd0e76c588d9c35ca0
+      target: staging
+      base: 240537896277b10ebfa95104c2174794a5fa756c
+      inputs:
+        - .changeset/remove-work-claim-verification.md
+        - backlog/60550-remove-unused-work-claim-graph-verification-surface.md
+        - backlog/records/record-wi60550-c1-final-90cf2c75.md
+        - backlog/records/record-wi60550-c1-validation.md
+        - docs/how-to/implementation-plans/doc-vader-work-item-claim-scope-mvp-prd.json
+        - docs/how-to/implementation-plans/doc-vader-work-item-claim-scope-mvp-prd.md
+        - lib/work/claim-verification.ts
+        - lib/work/index.ts
+        - tests/work-claim-verification-removal.contract.ts
+        - tests/work-claim-verification-removal.test.ts
+        - tests/work-claim-verification.test.ts
+        - tsconfig.json
+      outputs:
+        - backlog/60550-remove-unused-work-claim-graph-verification-surface.md
+      digest: 9a891bc4fb9a79318db504249264341dcb1dc081836b37a542164f032db436fd
+completed_date: '2026-12-08'
 ---
 
 ## Goal
