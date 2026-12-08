@@ -8,6 +8,9 @@ lifecycle: active
 status: running
 status_reason: implementation
 priority: high
+links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/159
 tags:
   - afk
   - work-management
