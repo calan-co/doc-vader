@@ -5,10 +5,9 @@ title: Remove unused Work claim graph-verification surface
 type: work-item
 subtype: task
 lifecycle: active
-status: completed
-status_reason: completed
+status: running
+status_reason: reverting-for-pr-workflow
 priority: high
-completed_date: '2026-12-08'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/159
@@ -32,6 +31,20 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60550
+    at: '2026-12-08T07:09:57.844Z'
+    before_sha256: b14d93a78d558188e96c66123e588b25d93b7e5811e019f7234c6c9e06f050c8
+    category: execution
+    rule: rollback-completed-to-running-for-pr-workflow
+    from:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    to:
+      lifecycle: active
+      status: running
+      status_reason: reverting-for-pr-workflow
+    claim_sha256: 5a65092c6d255784fa4eb17a83364a80066be23b5cd4beaf8ab848b59ac53a1f
 ---
 
 ## Goal
@@ -52,7 +65,7 @@ Remove the unused public Work claim graph-verification renewal surface without c
 
 - [x] Green: remove only the unused module, barrel exports, and obsolete dedicated test, then run the focused test, typecheck, and relevant Work tests.
 
-- [x] Obtain independent review and merge through the protected PR flow; do not start the next retirement cut before merge.
+- [ ] Obtain independent review and required CI; protected merge remains required before the next retirement cut.
 
 ## Acceptance Criteria
 
@@ -62,7 +75,7 @@ Remove the unused public Work claim graph-verification renewal surface without c
 
 - [x] The PR changes only the unused claim-verification module, its exports, its dedicated tests, and genuine governed tracking evidence; it does not alter lock, claim, lifecycle, migration, projection, PR-scope, or provider behavior.
 
-- [x] The implementation is independently reviewed and merged at an exact protected PR base/head before any C2 work begins.
+- [ ] The implementation has independent review and required CI at an exact protected PR base/head; protected merge remains required before any C2 work begins.
 
 ## Relationships
 
