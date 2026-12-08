@@ -286,6 +286,19 @@
         "decision": "allow"
       },
       {
+        "id": "rollback-completed-to-running-for-pr-workflow",
+        "edgeCategory": "execution",
+        "from": {
+          "status": "completed",
+          "category": "completed"
+        },
+        "to": {
+          "status": "running",
+          "reason": "reverting-for-pr-workflow"
+        },
+        "decision": "allow"
+      },
+      {
         "id": "rollback-running-to-ready",
         "edgeCategory": "execution",
         "from": {

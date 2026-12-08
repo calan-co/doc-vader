@@ -1,4 +1,5 @@
 import { execFile, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
@@ -73,6 +74,28 @@ it('requires the matched rule category to describe the requested target', { time
   const denied = set('completed','awaiting-review');
   expect(JSON.parse(denied.stderr).error.code).toBe('WORK_SET_DISALLOWED');
   expect(readFileSync(path.join(root, file))).toEqual(before);
+});
+
+it('rolls a canonical completed item back to protected-PR workflow without erasing its receipt chain', () => {
+  const root = project();
+  expect(run(root, admit).status).toBe(0);
+  const claim = JSON.parse(run(root, ['work', 'claim', 'wi-123', '--json']).stdout).claimToken;
+  const admitted = matter(readFileSync(path.join(root, file), 'utf8'));
+  const terminalReceipt = {
+    item: 'wi:123', at: '2026-12-08T00:00:00.000Z', before_sha256: 'a'.repeat(64), category: 'terminal', rule: 'completed-from-running', claim_sha256: 'b'.repeat(64),
+    from: { lifecycle: 'active', status: 'running', status_reason: 'implementation' }, to: { lifecycle: 'active', status: 'completed', status_reason: 'completed' },
+  };
+  writeFileSync(path.join(root, file), matter.stringify(admitted.content, { ...admitted.data, status: 'completed', status_reason: 'completed', completed_date: '2026-12-08', links: { evidence: ['[[record]]'] }, transition_receipts: [...admitted.data.transition_receipts, terminalReceipt] }));
+  const before = readFileSync(path.join(root, file));
+
+  const result = run(root, ['work', 'set', 'wi-123', '--status', 'running', '--reason', 'reverting-for-pr-workflow', '--claim', claim]);
+
+  expect(result.status, result.stderr).toBe(0);
+  const receipt = JSON.parse(result.stdout).receipt;
+  expect(receipt).toMatchObject({ category: 'execution', rule: 'rollback-completed-to-running-for-pr-workflow', claim_sha256: createHash('sha256').update(claim).digest('hex'), before_sha256: createHash('sha256').update(before).digest('hex'), from: { status: 'completed', status_reason: 'completed' }, to: { status: 'running', status_reason: 'reverting-for-pr-workflow' } });
+  const repaired = matter(readFileSync(path.join(root, file), 'utf8')).data;
+  expect(repaired.completed_date).toBeUndefined();
+  expect(repaired.transition_receipts).toEqual([...admitted.data.transition_receipts, terminalReceipt, receipt]);
 });
 
 it('keeps legacy claims readable but requires runtime authority for a state write', async () => {
