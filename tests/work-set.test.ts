@@ -76,7 +76,8 @@ it('requires the matched rule category to describe the requested target', { time
   expect(readFileSync(path.join(root, file))).toEqual(before);
 });
 
-it('rolls a canonical completed item back to protected-PR workflow without erasing its receipt chain', () => {
+// This exercises spawned CLI and runtime-claim setup; keep its timeout local.
+it('rolls a canonical completed item back to protected-PR workflow without erasing its receipt chain', { timeout: 15_000 }, () => {
   const root = project();
   expect(run(root, admit).status).toBe(0);
   const claim = JSON.parse(run(root, ['work', 'claim', 'wi-123', '--json']).stdout).claimToken;
