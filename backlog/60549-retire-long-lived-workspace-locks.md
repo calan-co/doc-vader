@@ -1,16 +1,19 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60549'
-title: 'Retire long-lived workspace locks in favor of protected PR integration'
-subtype: 'task'
-priority: 'high'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60549
+title: Retire long-lived workspace locks in favor of protected PR integration
+type: work-item
+subtype: task
+lifecycle: draft
+status: draft
+status_reason: awaiting-approval
+priority: high
+links:
+  evidence:
+    - '[[record-20261208-020118-60549]]'
 tags:
-  - 'hitl'
+  - hitl
+$content_schema: schemas/work-management/content/work-item.json
 ---
 
 ## Goal
