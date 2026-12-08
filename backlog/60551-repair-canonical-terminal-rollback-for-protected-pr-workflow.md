@@ -1,21 +1,23 @@
 ---
-type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
-$content_schema: schemas/work-management/content/work-item.json
+id: wi-60551
+title: Repair canonical terminal rollback for protected PR workflow
+type: work-item
+subtype: bug
 lifecycle: active
 status: running
 status_reason: implementation
-id: wi-60551
-title: Repair canonical terminal rollback for protected PR workflow
-subtype: bug
 priority: high
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/160
+  evidence:
+    - '[[record-wi-60551-validation]]'
 tags:
   - afk
   - bug
   - work-management
+$content_schema: schemas/work-management/content/work-item.json
 transition_receipts:
   - item: wi:60551
     at: '2026-12-08T05:26:30.301Z'
