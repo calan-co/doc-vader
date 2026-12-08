@@ -13,6 +13,7 @@ links:
     - https://github.com/calan-co/doc-vader/pull/159
   evidence:
     - '[[record-wi60550-c1-validation]]'
+    - '[[record-wi60550-c1-final-90cf2c75]]'
 tags:
   - afk
   - work-management
@@ -65,7 +66,7 @@ Remove the unused public Work claim graph-verification renewal surface without c
 
 - [x] Green: remove only the unused module, barrel exports, and obsolete dedicated test, then run the focused test, typecheck, and relevant Work tests.
 
-- [ ] Obtain independent review and required CI; protected merge remains required before the next retirement cut.
+- [x] Obtain independent review and required CI; protected merge remains required before the next retirement cut.
 
 ## Acceptance Criteria
 
@@ -75,7 +76,7 @@ Remove the unused public Work claim graph-verification renewal surface without c
 
 - [x] The PR changes only the unused claim-verification module, its exports, its dedicated tests, and genuine governed tracking evidence; it does not alter lock, claim, lifecycle, migration, projection, PR-scope, or provider behavior.
 
-- [ ] The implementation has independent review and required CI at an exact protected PR base/head; protected merge remains required before any C2 work begins.
+- [x] The implementation has independent review and required CI at an exact protected PR base/head; protected merge remains required before any C2 work begins.
 
 ## Relationships
 
