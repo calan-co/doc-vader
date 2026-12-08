@@ -13,6 +13,7 @@ links:
     - https://github.com/calan-co/doc-vader/pull/160
   evidence:
     - '[[record-wi-60551-validation]]'
+    - '[[record-wi-60551-final-validation]]'
 tags:
   - afk
   - bug
