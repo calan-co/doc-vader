@@ -87,8 +87,18 @@ it('rolls a canonical completed item back to protected-PR workflow without erasi
   };
   writeFileSync(path.join(root, file), matter.stringify(admitted.content, { ...admitted.data, status: 'completed', status_reason: 'completed', completed_date: '2026-12-08', links: { evidence: ['[[record]]'] }, transition_receipts: [...admitted.data.transition_receipts, terminalReceipt] }));
   const before = readFileSync(path.join(root, file));
+  const rollback = (status: string, reason: string, token?: string, preload?: string) => run(root, ['work', 'set', 'wi-123', '--status', status, '--reason', reason, ...(token ? ['--claim', token] : [])], preload);
+  expect(JSON.parse(rollback('running', 'reverting-for-pr-workflow').stderr).error.code).toBe('WORK_SET_CLAIM_REQUIRED');
+  expect(JSON.parse(rollback('running', 'reverting-for-pr-workflow', 'wrong').stderr).error.code).toBe('WORK_SET_INVALID_CLAIM');
+  const expired = path.join(root, 'expired.cjs');
+  writeFileSync(expired, `Date.now = () => Date.UTC(9999, 0, 1);`);
+  expect(JSON.parse(rollback('running', 'reverting-for-pr-workflow', claim, expired).stderr).error.code).toBe('WORK_SET_INVALID_CLAIM');
+  for (const [status, reason] of [['running', 'implementation'], ['paused', 'blocked']]) {
+    expect(JSON.parse(rollback(status, reason, claim).stderr).error.code).toBe('WORK_SET_DISALLOWED');
+  }
+  expect(readFileSync(path.join(root, file))).toEqual(before);
 
-  const result = run(root, ['work', 'set', 'wi-123', '--status', 'running', '--reason', 'reverting-for-pr-workflow', '--claim', claim]);
+  const result = rollback('running', 'reverting-for-pr-workflow', claim);
 
   expect(result.status, result.stderr).toBe(0);
   const receipt = JSON.parse(result.stdout).receipt;
@@ -96,6 +106,21 @@ it('rolls a canonical completed item back to protected-PR workflow without erasi
   const repaired = matter(readFileSync(path.join(root, file), 'utf8')).data;
   expect(repaired.completed_date).toBeUndefined();
   expect(repaired.transition_receipts).toEqual([...admitted.data.transition_receipts, terminalReceipt, receipt]);
+});
+
+it('does not let the legacy review rollback use the protected-PR reason', () => {
+  const root = project();
+  expect(run(root, admit).status).toBe(0);
+  const claim = JSON.parse(run(root, ['work', 'claim', 'wi-123', '--json']).stdout).claimToken;
+  const admitted = matter(readFileSync(path.join(root, file), 'utf8'));
+  writeFileSync(path.join(root, file), matter.stringify(admitted.content, { ...admitted.data, status: 'completed', status_reason: 'awaiting-review', completed_date: '2026-12-08', links: { evidence: ['[[record]]'] } }));
+  const before = readFileSync(path.join(root, file));
+
+  const result = run(root, ['work', 'set', 'wi-123', '--status', 'running', '--reason', 'reverting-for-pr-workflow', '--claim', claim]);
+
+  expect(result.status, result.stderr).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_SET_DISALLOWED');
+  expect(readFileSync(path.join(root, file))).toEqual(before);
 });
 
 it('keeps legacy claims readable but requires runtime authority for a state write', async () => {

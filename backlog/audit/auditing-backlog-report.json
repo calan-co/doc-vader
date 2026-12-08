@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T05:36:33.865Z",
+  "generated_at": "2026-12-08T06:04:04.440Z",
   "options": {
     "backlogDir": "/private/tmp/wi60551-terminal-rollback-1796707433/backlog",
     "rootDir": "/private/tmp/wi60551-terminal-rollback-1796707433",
@@ -16,7 +16,7 @@
     ]
   },
   "totals": {
-    "files": 413,
+    "files": 414,
     "duplicate_ids": 2,
     "unresolved_wikilinks": 0,
     "parse_errors": 0,
