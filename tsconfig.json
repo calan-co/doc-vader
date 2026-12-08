@@ -16,7 +16,8 @@
     "include": [
         "lib/**/*",
         "scripts/**/*",
-        "cli/**/*"
+        "cli/**/*",
+        "tests/work-claim-verification-removal.contract.ts"
     ],
     "exclude": [
         "node_modules",

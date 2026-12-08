@@ -61,15 +61,6 @@ export {
   type WorkGraphTraversalDirection,
 } from "./graph-visualization.js";
 export {
-  WorkGraphVerificationError,
-  renewWorkClaimWithGraphVerification,
-  type RenewWorkClaimWithGraphVerificationOptions,
-  type RenewWorkClaimWithGraphVerificationResult,
-  type RenewWorkClaimWithGraphVerificationSuccess,
-  type WorkGraphVerificationDiagnostic,
-} from "./claim-verification.js";
-
-export {
   TaskCommandError as WorkCommandError,
   toTaskErrorPayload as toWorkErrorPayload,
   type TaskErrorPayload as WorkErrorPayload,
