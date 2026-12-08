@@ -45,23 +45,23 @@ Remove the unused public Work claim graph-verification renewal surface without c
 
 ## Tasks
 
-- [ ] Reconfirm every caller and public export of renewWorkClaimWithGraphVerification at the PR base and record the inventory in review evidence.
+- [x] Reconfirm every caller and public export of renewWorkClaimWithGraphVerification at the PR base and record the inventory in review evidence.
 
-- [ ] Red: add a public-barrel regression proving the deprecated renewal export is absent; it must fail against the current base.
+- [x] Red: add a public-barrel regression proving the deprecated renewal export is absent; it must fail against the current base.
 
-- [ ] Green: remove only the unused module, barrel exports, and obsolete dedicated test, then run the focused test, typecheck, and relevant Work tests.
+- [x] Green: remove only the unused module, barrel exports, and obsolete dedicated test, then run the focused test, typecheck, and relevant Work tests.
 
-- [ ] Obtain independent review and merge through the protected PR flow; do not start the next retirement cut before merge.
+- [x] Obtain independent review and merge through the protected PR flow; do not start the next retirement cut before merge.
 
 ## Acceptance Criteria
 
-- [ ] At the public lib/work barrel seam, renewWorkClaimWithGraphVerification and its option/result types are absent; no remaining source, CLI, or test imports the retired module.
+- [x] At the public lib/work barrel seam, renewWorkClaimWithGraphVerification and its option/result types are absent; no remaining source, CLI, or test imports the retired module.
 
-- [ ] The focused red-to-green regression, TypeScript typecheck, and affected Work/runtime tests pass after deletion.
+- [x] The focused red-to-green regression, TypeScript typecheck, and affected Work/runtime tests pass after deletion.
 
-- [ ] The PR changes only the unused claim-verification module, its exports, its dedicated tests, and genuine governed tracking evidence; it does not alter lock, claim, lifecycle, migration, projection, PR-scope, or provider behavior.
+- [x] The PR changes only the unused claim-verification module, its exports, its dedicated tests, and genuine governed tracking evidence; it does not alter lock, claim, lifecycle, migration, projection, PR-scope, or provider behavior.
 
-- [ ] The implementation is independently reviewed and merged at an exact protected PR base/head before any C2 work begins.
+- [x] The implementation is independently reviewed and merged at an exact protected PR base/head before any C2 work begins.
 
 ## Relationships
 
