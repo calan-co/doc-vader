@@ -65,7 +65,7 @@ Allow a claimed Work Item completed with the canonical completed reason to retur
 
 - [x] Permit only that rollback in the transition policy and clear completed_date on nonterminal state
 
-- [ ] Validate the focused regression, governance checks, and independent review; protected merge remains required
+- [x] Validate the focused regression, governance checks, and independent review; protected merge remains required
 
 ## Acceptance Criteria
 
@@ -73,7 +73,7 @@ Allow a claimed Work Item completed with the canonical completed reason to retur
 
 - [x] The normal dv wi set completed path still creates a terminal receipt with PR scope; legacy dv wi complete is not used for this workflow
 
-- [ ] Independent review and required CI validate the PR; protected merge remains required
+- [x] Independent review and required CI validate the PR; protected merge remains required
 
 ## Relationships
 
