@@ -1,0 +1,99 @@
+---
+type: work-item
+$schema: schemas/work-management/frontmatter/work-item.json
+$content_schema: schemas/work-management/content/work-item.json
+lifecycle: active
+status: ready
+status_reason: prioritized
+id: wi-60552
+title: Decouple protected PR evidence and lifecycle validation from legacy lock audits
+subtype: task
+priority: high
+tags:
+  - afk
+  - work-management
+transition_receipts:
+  - item: wi:60552
+    at: '2026-12-08T17:06:52.891Z'
+    before_sha256: af8bc04d9c7dcf327bcd94ffad06fb4eb5a2c87063e49b4fba3ded161c08275d
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+---
+
+## Goal
+
+Make protected-PR scope, evidence linking, and canonical lifecycle validation rely on provider/base-head facts and claim audit lineage, not legacy path or scope lock authority.
+
+## Background
+
+- WI-60550 has merged as the first retirement cut for the unused claim-verification API.
+
+- WI-60549 requires this C2 cut before legacy-lock migration/fencing (C3) and lock-surface removal (C4).
+
+- Claims remain assignment, TTL, and audit lineage; protected GitHub merge remains the integration authority.
+
+## Tasks
+
+- [ ] Add focused red regression coverage showing protected-PR scope, Record evidence linking, and canonical terminal validation do not require legacy path or scope lock audits.
+
+- [ ] Make the smallest C2-only validation change while retaining exact provider PR base/head verification, stale-write rejection, claim lineage, and existing historical evidence.
+
+- [ ] Run focused tests and required governance validation; obtain independent review and protected merge before C3 begins.
+
+## Acceptance Criteria
+
+- [ ] A linked open protected PR is verified by exact provider base/head facts and still rejects stale, mismatched, or conflicting source state without consulting legacy path or scope lock authority.
+
+- [ ] Canonical Record linking and terminal state validation preserve claim audit lineage and historic evidence while no longer requiring legacy lock-audit coverage.
+
+- [ ] C2 does not perform legacy-lock migration, add a mixed-version fence, remove lock CLI/API/store/projection, or grant claims file-edit authority.
+
+- [ ] Focused regressions, independent review, required CI, and protected merge validate this C2 cut before C3 starts.
+
+## Relationships
+
+- `part_of`: `work-item:60549`
+
+- `depends_on`: `work-item:60550`
+
+## Scope
+
+### Success Criteria
+
+- PR scope/evidence/lifecycle validation is independent of legacy path/scope lock audits.
+
+- Provider verification, stale-write protection, claim lineage, and historical evidence preservation remain intact.
+
+### Non-Goals
+
+- Legacy lock migration or cleanup
+
+- Mixed-version compatibility fence
+
+- Lock CLI/API/runtime/projection removal
+
+- Claim-gated file edit authority
+
+- C3 or C4 implementation
+
+## Testing
+
+### Strategy
+
+Red-green focused tests for decoupled PR scope, Record, and canonical lifecycle paths, followed by required repository validation.
+
+### Scenarios
+
+- Exact base/head provider verification remains fail-closed for stale or conflicting PR state.
+
+- Evidence and terminal validation preserve historic receipts without legacy lock-audit coverage.
+
+- No C3 migration/fence or C4 lock-surface behavior changes occur.
