@@ -5,9 +5,10 @@ title: Remove unused Work claim graph-verification surface
 type: work-item
 subtype: task
 lifecycle: active
-status: running
-status_reason: implementation
+status: completed
+status_reason: completed
 priority: high
+completed_date: '2026-12-08'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/159
