@@ -715,7 +715,7 @@ Ready label: `ready-for-agent`
 
 - Build capability: command lifecycle verification that reprojects graph state after mutation and prevents success when expected graph facts do not appear.
 
-- Package boundary guardrail: lib/work/projection.ts, lib/work/claim-verification.ts, and lib/work/scope-ref.ts are the current MVP seam and may compose in-repo runtime/task modules, but production code must not import sibling workspace source paths.
+- Package boundary guardrail: lib/work/projection.ts and lib/work/scope-ref.ts are the current MVP seam and may compose in-repo runtime/task modules, but production code must not import sibling workspace source paths.
 
 - Duplication inventory: lib/work/projection.ts node/edge assembly is acceptable MVP glue; keep it contract-compatible with context-graph and pivot instead of growing local provider/scenario-specific graph infrastructure.
 

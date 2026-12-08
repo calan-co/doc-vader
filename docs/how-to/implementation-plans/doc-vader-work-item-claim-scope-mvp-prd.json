@@ -602,7 +602,7 @@
     "Adapt capability: Semantify's profile and projection runtime shape should guide the Work Item normalization layer, with direct dependency triggered by documented pivot signals.",
     "Build capability: canonical ScopeRef model, read/write/execute scope schema, scope availability policy, and graph projection for Claim scopes.",
     "Build capability: command lifecycle verification that reprojects graph state after mutation and prevents success when expected graph facts do not appear.",
-    "Package boundary guardrail: lib/work/projection.ts, lib/work/claim-verification.ts, and lib/work/scope-ref.ts are the current MVP seam and may compose in-repo runtime/task modules, but production code must not import sibling workspace source paths.",
+    "Package boundary guardrail: lib/work/projection.ts and lib/work/scope-ref.ts are the current MVP seam and may compose in-repo runtime/task modules, but production code must not import sibling workspace source paths.",
     "Duplication inventory: lib/work/projection.ts node/edge assembly is acceptable MVP glue; keep it contract-compatible with context-graph and pivot instead of growing local provider/scenario-specific graph infrastructure.",
     "Duplication inventory: ScopeRef canonicalization and record/claim lineage subject normalization are acceptable MVP glue; keep them local until another non-Work slice needs the same normalization/profile runtime, then adopt Semantify instead of cloning more adapters.",
     "Dependency pivot signal: any future local reimplementation of provider-scoped graph behavior, deterministic snapshot/provenance, or reusable normalization/profile execution should be replaced with the package dependency instead of extended locally.",
