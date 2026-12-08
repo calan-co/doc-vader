@@ -11,6 +11,8 @@ priority: high
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/159
+  evidence:
+    - '[[record-wi60550-c1-validation]]'
 tags:
   - afk
   - work-management
