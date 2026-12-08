@@ -4,9 +4,9 @@ id: wi-60549
 title: Retire long-lived workspace locks in favor of protected PR integration
 type: work-item
 subtype: task
-lifecycle: draft
-status: draft
-status_reason: awaiting-approval
+lifecycle: active
+status: ready
+status_reason: prioritized
 priority: high
 links:
   evidence:
@@ -14,6 +14,20 @@ links:
 tags:
   - hitl
 $content_schema: schemas/work-management/content/work-item.json
+transition_receipts:
+  - item: wi:60549
+    at: '2026-12-08T02:50:58.137Z'
+    before_sha256: 342fe8f1e474c2954a7d1fd8cb07fae047b6272e2fa55464f9bb5a8509e21dae
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
