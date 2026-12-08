@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-08'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/160
@@ -81,7 +82,6 @@ transition_receipts:
       outputs:
         - backlog/60551-repair-canonical-terminal-rollback-for-protected-pr-workflow.md
       digest: 040ce952bec8210acf5bbe9f5b91730f2e9ffd5a926a2eb09015d07d710d35f9
-completed_date: '2026-12-08'
 ---
 
 ## Goal
