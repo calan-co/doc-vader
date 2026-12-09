@@ -11,6 +11,8 @@ priority: high
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/166
+  evidence:
+    - '[[record-wi60553-c3-final-387e342]]'
 tags:
   - afk
   - work-management
@@ -70,19 +72,19 @@ Retire only known legacy path and scope lock rows from an opened or explicitly t
 
 ## Tasks
 
-- [ ] Add red public regressions for deterministic legacy-row detection, transactional retirement receipts/counts, history preservation, and old-binary refusal.
+- [x] Add red public regressions for deterministic legacy-row detection, transactional retirement receipts/counts, history preservation, and old-binary refusal.
 
-- [ ] Implement only the targeted-store migration and mixed-version fence with short atomic same-store writes.
+- [x] Implement only the targeted-store migration and mixed-version fence with short atomic same-store writes.
 
 - [ ] Validate, review, and protected-merge C3 before C4 begins.
 
 ## Acceptance Criteria
 
-- [ ] Only known legacy path/scope lock rows in an opened or explicitly targeted store are retired transactionally with per-store receipt counts; claims, events, and receipts remain intact.
+- [x] Only known legacy path/scope lock rows in an opened or explicitly targeted store are retired transactionally with per-store receipt counts; claims, events, and receipts remain intact.
 
-- [ ] An older binary fails closed with an operator-visible compatibility failure before it can recreate lock authority.
+- [x] An older binary fails closed with an operator-visible compatibility failure before it can recreate lock authority.
 
-- [ ] C3 performs no broad store scan, direct SQLite/filesystem cleanup, history rewrite, or C4 CLI/API/store/projection removal.
+- [x] C3 performs no broad store scan, direct SQLite/filesystem cleanup, history rewrite, or C4 CLI/API/store/projection removal.
 
 - [ ] Focused regressions, independent review, required CI, and protected merge validate C3 before C4 starts.
 
