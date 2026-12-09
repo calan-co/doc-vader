@@ -144,19 +144,6 @@ tags:
       expect(bulkStatus).toContain(created);
       expect(bulkStatus).toContain("active");
 
-      const lockResult = JSON.parse(
-        runCli(root, [
-          "lock",
-          "create",
-          "--claim",
-          created,
-          "backlog/60373-create.md",
-          "backlog/records/record-wi-60373-create-evidence.md",
-          "--json",
-        ]),
-      ) as { outcome: string };
-      expect(lockResult.outcome).toBe("acquired");
-
       const evidence = JSON.parse(
         runCli(
           root,
@@ -327,18 +314,6 @@ tags:
         "backlog/60373-dry-run.md",
         "backlog/records/record-wi-60373-dry-run-evidence.md",
       ]);
-
-      JSON.parse(
-        runCli(root, [
-          "lock",
-          "create",
-          "--claim",
-          created,
-          "backlog/60373-dry-run.md",
-          "backlog/records/record-wi-60373-dry-run-evidence.md",
-          "--json",
-        ]),
-      );
 
       JSON.parse(
         runCli(

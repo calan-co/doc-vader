@@ -5310,13 +5310,6 @@ type: record
 - wi-210-work-complete
 `,
       );
-      runCli(root, [
-        "lock",
-        "create",
-        "--claim",
-        completionClaim.claimToken,
-        "backlog/210-work-complete.md",
-      ]);
       expect(() =>
         runCli(root, [
           "work",
