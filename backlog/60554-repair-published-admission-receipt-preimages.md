@@ -1,17 +1,20 @@
 ---
-type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
-$content_schema: schemas/work-management/content/work-item.json
+id: wi-60554
+title: Repair published preimages for work-item admission receipts
+type: work-item
+subtype: bug
 lifecycle: active
 status: ready
 status_reason: prioritized
-id: wi-60554
-title: Repair published preimages for work-item admission receipts
-subtype: bug
 priority: high
+links:
+  evidence:
+    - '[[record-20261209-042206-60554]]'
 tags:
   - afk
   - work-management
+$content_schema: schemas/work-management/content/work-item.json
 transition_receipts:
   - item: wi:60554
     at: '2026-12-09T04:10:04.826Z'
