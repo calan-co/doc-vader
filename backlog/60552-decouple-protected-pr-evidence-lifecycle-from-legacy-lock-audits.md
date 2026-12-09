@@ -1,17 +1,20 @@
 ---
-type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
-$content_schema: schemas/work-management/content/work-item.json
+id: wi-60552
+title: Decouple protected PR evidence and lifecycle validation from legacy lock audits
+type: work-item
+subtype: task
 lifecycle: active
 status: ready
 status_reason: prioritized
-id: wi-60552
-title: Decouple protected PR evidence and lifecycle validation from legacy lock audits
-subtype: task
 priority: high
+links:
+  evidence:
+    - '[[record-20261209-002811-60552]]'
 tags:
   - afk
   - work-management
+$content_schema: schemas/work-management/content/work-item.json
 transition_receipts:
   - item: wi:60552
     at: '2026-12-08T17:06:52.891Z'
