@@ -387,7 +387,15 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
       legacy.prepare("INSERT INTO execution_log (schema_version, claim_token, target_type, target_id, state, reason, created_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-claim", "task", "wi-legacy", "running", "started", "2026-01-01T00:00:00.000Z", "{}");
       legacy.prepare("INSERT INTO locks VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-lock", "docs/legacy.md", "legacy-claim", "task", "wi-legacy", "2026-01-01T00:00:00.000Z", null);
       legacy.prepare("INSERT INTO claim_scope_locks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-claim", "wi:legacy", "execute", "ExecuteLockPolicy", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z", "active", null, null);
+      legacy.exec("CREATE TRIGGER force_retirement_rollback BEFORE DELETE ON locks BEGIN SELECT RAISE(ABORT, 'forced rollback'); END;");
     } finally { legacy.close(); }
+    expect(() => openRuntimeSqliteStore({ rootDir: root })).toThrow(/forced rollback/);
+    const afterFailure = new DatabaseSync(path.join(runtime, "runtime.sqlite"));
+    try {
+      expect(afterFailure.prepare("SELECT count(*) AS count FROM locks").get()).toMatchObject({ count: 1 });
+      expect(afterFailure.prepare("SELECT count(*) AS count FROM runtime_migrations WHERE id = ?").get("0005-retire-legacy-locks-and-fence-writers")).toMatchObject({ count: 0 });
+      afterFailure.exec("DROP TRIGGER force_retirement_rollback;");
+    } finally { afterFailure.close(); }
     const store = openRuntimeSqliteStore({ rootDir: root });
     try {
       expect(store.listLocks()).toEqual([]);
@@ -415,6 +423,10 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
       expect(store.insertLock(makeLockRow())).toMatchObject({ path: "docs/runtime-entity-schemas.md" });
       expect(() => store.database.prepare("UPDATE locks SET path = ?")
         .run("docs/old-update.md")).toThrow(/incompatible/);
+      store.insertScopeLock({ schema_version: RUNTIME_SCHEMA_VERSION, claim_token: "claim_01jz4v5c6d7e8f9g0h1j2k3l4m", scope_ref: "wi:old", lock_mode: "execute", policy_name: "ExecuteLockPolicy", acquired_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z", lifecycle_state: "active" });
+      expect(() => store.database.prepare("UPDATE claim_scope_locks SET lifecycle_state = 'released'")
+        .run()).toThrow(/incompatible/);
+      expect(store.listScopeLocks()).toMatchObject([{ lifecycle_state: "active" }]);
     } finally {
       store.close();
     }
