@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-09'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/162
@@ -81,7 +82,6 @@ transition_receipts:
       outputs:
         - backlog/60552-decouple-protected-pr-evidence-lifecycle-from-legacy-lock-audits.md
       digest: f74e55adff75ab1c519a1017fa579edd2f508072ad1d429e607600340eaab7cd
-completed_date: '2026-12-09'
 ---
 
 ## Goal
