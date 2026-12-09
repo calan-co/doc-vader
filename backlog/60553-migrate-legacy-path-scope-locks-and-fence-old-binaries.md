@@ -2,9 +2,9 @@
 type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
 $content_schema: schemas/work-management/content/work-item.json
-lifecycle: draft
-status: draft
-status_reason: awaiting-approval
+lifecycle: active
+status: ready
+status_reason: prioritized
 id: wi-60553
 title: Migrate legacy path and scope locks with a mixed-version fence
 subtype: task
@@ -40,6 +40,19 @@ transition_receipts:
       status: draft
       status_reason: awaiting-approval
     claim_sha256: 1b442a4468c62b1df582acbafe82cfee3060d8d4d4f4f32195d14ed17d34a64e
+  - item: wi:60553
+    at: '2026-12-09T04:36:40.442Z'
+    before_sha256: 91d68decd66998735a0610bbd06d6b29410c74ab5e37f03ea70fd569db19740a
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
