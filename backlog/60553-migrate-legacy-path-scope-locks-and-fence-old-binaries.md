@@ -76,7 +76,7 @@ Retire only known legacy path and scope lock rows from an opened or explicitly t
 
 - [x] Implement only the targeted-store migration and mixed-version fence with short atomic same-store writes.
 
-- [ ] Validate, review, and protected-merge C3 before C4 begins.
+- [x] Record validation evidence; independent final review and protected merge remain required before C4 begins.
 
 ## Acceptance Criteria
 
@@ -86,7 +86,7 @@ Retire only known legacy path and scope lock rows from an opened or explicitly t
 
 - [x] C3 performs no broad store scan, direct SQLite/filesystem cleanup, history rewrite, or C4 CLI/API/store/projection removal.
 
-- [ ] Focused regressions, independent review, required CI, and protected merge validate C3 before C4 starts.
+- [x] Focused regressions and required CI are recorded; independent final review and protected merge remain required before C4 starts.
 
 ## Relationships
 
