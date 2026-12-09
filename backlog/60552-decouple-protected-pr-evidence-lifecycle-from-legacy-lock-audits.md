@@ -5,8 +5,8 @@ title: Decouple protected PR evidence and lifecycle validation from legacy lock 
 type: work-item
 subtype: task
 lifecycle: active
-status: running
-status_reason: implementation
+status: completed
+status_reason: completed
 priority: high
 links:
   pull_requests:
@@ -45,6 +45,43 @@ transition_receipts:
       status: running
       status_reason: implementation
     claim_sha256: 5f073f4059fe780825187d5624bd91264d805bbd561e9c316dc4bd489bf42712
+  - item: wi:60552
+    at: '2026-12-09T02:21:09.925Z'
+    before_sha256: 25b7238fbadeb50cf6bce34ae4ffa3b365c5d0554e19867f45672198e32ba1c7
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 5f073f4059fe780825187d5624bd91264d805bbd561e9c316dc4bd489bf42712
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/162
+      prId: 5724788718
+      repoId: 1095948626
+      source: pilot-readiness/wi60552-pr-evidence-lifecycle-execution
+      head: c8d3d115c99870d4f243941b2e06f4923d3b1bb4
+      target: staging
+      base: dbcfbf0c9ad357197474dddcd8c23f1a205bbb9b
+      inputs:
+        - .changeset/decouple-protected-pr-scope-from-lock-audits.md
+        - backlog/60552-decouple-protected-pr-evidence-lifecycle-from-legacy-lock-audits.md
+        - backlog/records/record-wi60552-c2-final-1d8b3741.md
+        - lib/task/record.ts
+        - lib/task/recover.ts
+        - lib/task/transition.ts
+        - lib/work/pull-request-scope.ts
+        - lib/work/set-state.ts
+        - tests/task-command.test.ts
+        - tests/work-pr-scope.test.ts
+      outputs:
+        - backlog/60552-decouple-protected-pr-evidence-lifecycle-from-legacy-lock-audits.md
+      digest: f74e55adff75ab1c519a1017fa579edd2f508072ad1d429e607600340eaab7cd
+completed_date: '2026-12-09'
 ---
 
 ## Goal
