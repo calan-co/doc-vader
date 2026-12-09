@@ -12,7 +12,6 @@ links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/162
   evidence:
-    - '[[record-20261209-002811-60552]]'
     - '[[record-wi60552-c2-final-1d8b3741]]'
 tags:
   - afk
