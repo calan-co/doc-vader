@@ -363,9 +363,8 @@ it.each(['fork','stale','offline'])('refuses %s without writing either output', 
   const before=readFileSync(path.join(root,wi)); const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
   expect(result.status).toBe(1); expect(readFileSync(path.join(root,wi))).toEqual(before); expect(existsSync(path.join(root,record))).toBe(false);
 });
-it.each(['unlocked-wi','unlocked-record'])('records without the %s legacy lock', {timeout:30_000}, fault => {
-  const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
-  expect(run('lock','rm','--claim',token,fault==='unlocked-wi'?wi:record,'--json').status).toBe(0);
+it('records without retired path locks', {timeout:30_000}, () => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91');
   const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
   expect(result.status,result.stderr).toBe(0); expect(readFileSync(path.join(root,wi),'utf8')).toContain('[[record-ci]]');
 });
