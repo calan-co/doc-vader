@@ -9,6 +9,8 @@ status: running
 status_reason: implementation
 priority: high
 links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/162
   evidence:
     - '[[record-20261209-002811-60552]]'
 tags:
