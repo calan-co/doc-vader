@@ -5,8 +5,8 @@ title: Migrate legacy path and scope locks with a mixed-version fence
 type: work-item
 subtype: task
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 priority: high
 links:
   pull_requests:
