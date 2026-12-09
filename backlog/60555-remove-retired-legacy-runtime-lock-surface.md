@@ -1,17 +1,31 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60555'
-title: 'Remove retired legacy runtime lock surface'
-subtype: 'task'
-priority: 'high'
+type: work-item
+$schema: schemas/work-management/frontmatter/work-item.json
+$content_schema: schemas/work-management/content/work-item.json
+lifecycle: active
+status: ready
+status_reason: prioritized
+id: wi-60555
+title: Remove retired legacy runtime lock surface
+subtype: task
+priority: high
 tags:
-  - 'afk'
-  - 'work-management'
+  - afk
+  - work-management
+transition_receipts:
+  - item: wi:60555
+    at: '2026-12-09T19:56:38.505Z'
+    before_sha256: 20eb8ab4f921e693da1a4a5f801ebc961eca1bbf71619ca52cce7106d782aedc
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
