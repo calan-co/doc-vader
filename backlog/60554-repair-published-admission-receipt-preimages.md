@@ -1,17 +1,31 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60554'
-title: 'Repair published preimages for work-item admission receipts'
-subtype: 'bug'
-priority: 'high'
+type: work-item
+$schema: schemas/work-management/frontmatter/work-item.json
+$content_schema: schemas/work-management/content/work-item.json
+lifecycle: active
+status: ready
+status_reason: prioritized
+id: wi-60554
+title: Repair published preimages for work-item admission receipts
+subtype: bug
+priority: high
 tags:
-  - 'afk'
-  - 'work-management'
+  - afk
+  - work-management
+transition_receipts:
+  - item: wi:60554
+    at: '2026-12-09T04:10:04.826Z'
+    before_sha256: fddd0de5702b540539b8f8783d15322241fc2cb449b09590279dcf58d07a975e
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
