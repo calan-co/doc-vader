@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-09'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/166
@@ -90,7 +91,6 @@ transition_receipts:
       outputs:
         - backlog/60553-migrate-legacy-path-scope-locks-and-fence-old-binaries.md
       digest: 0daa2e80e464d77dbc41c1fa5bfc3a9e3c7cd58350d1650b2edf8ec0e8e3c602
-completed_date: '2026-12-09'
 ---
 
 ## Goal
