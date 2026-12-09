@@ -7,6 +7,7 @@ import {
   createRecord,
   linkWorkItem,
   loadConsumerConfig,
+  runRuntimeClaimCoverageAudit,
   type CreateRecordOptions,
   type CreateRecordResult,
 } from "../work-management/index.js";
@@ -468,6 +469,22 @@ export async function recordTaskEvidence(options: {
   const binding = {root: rootDir, taskId: claim.taskId,
     claimId: options.claimId, workItem: workItemPreflight.filePath, newRecord: recordPreflight.filePath};
   const scope = historical ? undefined : verifyPullRequestScope(binding);
+  const runtimeAudit = historical && runRuntimeClaimCoverageAudit({
+    rootDir,
+    taskId: claim.taskId,
+    requiredPaths: [
+      path.relative(rootDir, recordPreflight.filePath).split(path.sep).join("/"),
+      workItemPreflight.filePath,
+    ],
+    excludedPaths: historical.changedFiles,
+  });
+  if (runtimeAudit && !runtimeAudit.passed) {
+    throw new TaskCommandError(
+      "TASK_RECORD_CHANGED_FILE_LOCK_AUDIT_FAILED",
+      `Task '${claim.taskId}' record coverage failed changed-file lock audit.`,
+      { claimId: options.claimId, audit: runtimeAudit },
+    );
+  }
 
   if (scope) verifyPullRequestScope(binding, scope);
   const record = await createRecord({
