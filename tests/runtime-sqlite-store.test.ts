@@ -297,7 +297,7 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
         .prepare("PRAGMA table_info(execution_log)")
         .all() as Array<{ name: string }>;
 
-      expect(firstMigrationCount.count).toBe(4);
+      expect(firstMigrationCount.count).toBe(5);
       expect(claimColumns.map((column) => column.name)).toEqual([
         "schema_version",
         "claim_token",
@@ -323,6 +323,7 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
         "target_id",
         "created_at",
         "metadata",
+        "writer_generation",
       ]);
       expect(executionLogColumns.map((column) => column.name)).toEqual([
         "id",
@@ -350,7 +351,7 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
           reopened.database
             .prepare("SELECT count(*) AS count FROM runtime_migrations")
             .get(),
-        ).toMatchObject({ count: 4 });
+        ).toMatchObject({ count: 5 });
       } finally {
         reopened?.close();
       }
@@ -362,6 +363,22 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
           // Ignore double-close from the reopened validation path.
         }
       }
+    }
+  });
+
+  it("rejects pre-C3 named-column lock writes while current writers remain usable", async () => {
+    const root = await mkRoot();
+    const store = openRuntimeSqliteStore({ rootDir: root });
+    try {
+      store.insertClaim(makeClaim());
+      expect(() => store.database.prepare(
+        `INSERT INTO locks (schema_version, key, path, claim_token, target_type, target_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(RUNTIME_SCHEMA_VERSION, "old-writer-lock", "docs/old.md", "claim_01jz4v5c6d7e8f9g0h1j2k3l4m", "task", "wi-old", "2026-01-01T00:00:00.000Z")).toThrow(/incompatible/);
+      expect(store.listLocks()).toEqual([]);
+      expect(store.insertLock(makeLockRow())).toMatchObject({ path: "docs/runtime-entity-schemas.md" });
+    } finally {
+      store.close();
     }
   });
 
@@ -767,8 +784,9 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
               target_type,
               target_id,
               created_at,
-              metadata
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              metadata,
+              writer_generation
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             row.schema_version,
@@ -779,6 +797,7 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
             row.target_id,
             row.created_at,
             JSON.stringify(row.metadata),
+            "c3",
           );
       };
 
