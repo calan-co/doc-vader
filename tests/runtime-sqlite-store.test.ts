@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -364,6 +365,41 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
         }
       }
     }
+  });
+
+  it("retires populated pre-C3 lock rows transactionally and preserves claim history", async () => {
+    const root = await mkRoot();
+    const runtime = path.join(root, ".doc-vader", "runtime");
+    await fs.mkdir(runtime, { recursive: true });
+    const legacy = new DatabaseSync(path.join(runtime, "runtime.sqlite"));
+    try {
+      legacy.exec(`
+        CREATE TABLE runtime_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE claims (schema_version TEXT NOT NULL, claim_token TEXT PRIMARY KEY, target_type TEXT NOT NULL, target_id TEXT NOT NULL, holder TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, metadata TEXT, last_seen_at TEXT) WITHOUT ROWID;
+        CREATE TABLE locks (schema_version TEXT NOT NULL, key TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, claim_token TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, created_at TEXT NOT NULL, metadata TEXT) WITHOUT ROWID;
+        CREATE TABLE execution_log (id INTEGER PRIMARY KEY AUTOINCREMENT, schema_version TEXT NOT NULL, claim_token TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL);
+        CREATE TABLE claim_scope_locks (schema_version TEXT NOT NULL, claim_token TEXT NOT NULL, scope_ref TEXT NOT NULL, lock_mode TEXT NOT NULL, policy_name TEXT NOT NULL, acquired_at TEXT NOT NULL, updated_at TEXT NOT NULL, lifecycle_state TEXT NOT NULL, released_at TEXT, metadata TEXT, PRIMARY KEY (claim_token, scope_ref, lock_mode)) WITHOUT ROWID;
+        CREATE TABLE historical_merge_manifests (claim_token TEXT PRIMARY KEY, target_id TEXT NOT NULL, commit_sha TEXT NOT NULL, changed_paths TEXT NOT NULL, verified_at TEXT NOT NULL) WITHOUT ROWID;
+        CREATE VIEW runtime_claims AS SELECT *, 'active' AS state FROM claims;
+      `);
+      for (const id of ["0001-initial-runtime-entities", "0002-claim-last-seen", "0003-claim-scope-locks", "0004-historical-merge-manifests"]) legacy.prepare("INSERT INTO runtime_migrations VALUES (?, ?)").run(id, "2026-01-01T00:00:00.000Z");
+      legacy.prepare("INSERT INTO claims VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-claim", "task", "wi-legacy", "holder", "2099-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z", null, "2026-01-01T00:00:00.000Z");
+      legacy.prepare("INSERT INTO execution_log (schema_version, claim_token, target_type, target_id, state, reason, created_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-claim", "task", "wi-legacy", "running", "started", "2026-01-01T00:00:00.000Z", "{}");
+      legacy.prepare("INSERT INTO locks VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-lock", "docs/legacy.md", "legacy-claim", "task", "wi-legacy", "2026-01-01T00:00:00.000Z", null);
+      legacy.prepare("INSERT INTO claim_scope_locks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-claim", "wi:legacy", "execute", "ExecuteLockPolicy", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z", "active", null, null);
+    } finally { legacy.close(); }
+    const store = openRuntimeSqliteStore({ rootDir: root });
+    try {
+      expect(store.listLocks()).toEqual([]);
+      expect(store.listScopeLocks()).toEqual([]);
+      expect(store.getClaimByToken("legacy-claim")).toBeTruthy();
+      expect(store.database.prepare("SELECT count(*) AS count FROM execution_log").get()).toMatchObject({ count: 1 });
+      expect(store.database.prepare("SELECT locks_retired, scope_locks_retired FROM runtime_lock_retirement_receipts").get()).toEqual({ locks_retired: 1, scope_locks_retired: 1 });
+      store.close();
+      const reopened = openRuntimeSqliteStore({ rootDir: root });
+      try { expect(reopened.database.prepare("SELECT count(*) AS count FROM runtime_lock_retirement_receipts").get()).toMatchObject({ count: 1 }); }
+      finally { reopened.close(); }
+    } finally { try { store.close(); } catch {} }
   });
 
   it("rejects pre-C3 named-column lock writes while current writers remain usable", async () => {
