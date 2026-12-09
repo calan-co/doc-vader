@@ -5458,12 +5458,12 @@ type: record
         claimStorePath: claimStorePath(root),
         holder: "evidence-agent",
       });
-      const claimToken = acquireRuntimeTaskClaim(root, "wi-059", [
-        path.join(root, "backlog", "059-historical.md"),
-        path.join(root, "backlog", "records", "record-ci.md"),
-        path.join(root, "backlog", "records", "record-review.md"),
-        path.join(root, "backlog", "records", "record-historical-ci.md"),
-      ]);
+      const historical = {
+        pr,
+        commit,
+        publishedRef: "HEAD",
+        changedFiles: [ownedFile, "foreign.ts"],
+      };
       const evidencePayload = validateTaskRecordPayload({
         id: "record:historical-ci",
         summary: "Historical CI",
@@ -5471,18 +5471,28 @@ type: record
         outcome: "pass",
         supportingRefs: ["059-historical"],
       });
+      await expect(recordTaskEvidence({
+        rootDir: root,
+        claimStorePath: claimStorePath(root),
+        claimId: evidenceClaim.claimId,
+        type: "test-result",
+        payload: evidencePayload,
+        historical,
+        dryRun: true,
+      })).rejects.toMatchObject({ code: "TASK_RUNTIME_CLAIM_MISSING" });
+      const claimToken = acquireRuntimeTaskClaim(root, "wi-059", [
+        path.join(root, "backlog", "059-historical.md"),
+        path.join(root, "backlog", "records", "record-ci.md"),
+        path.join(root, "backlog", "records", "record-review.md"),
+        path.join(root, "backlog", "records", "record-historical-ci.md"),
+      ]);
       const historicalRecord = await recordTaskEvidence({
         rootDir: root,
         claimStorePath: claimStorePath(root),
         claimId: evidenceClaim.claimId,
         type: "test-result",
         payload: evidencePayload,
-        historical: {
-          pr,
-          commit,
-          publishedRef: "HEAD",
-          changedFiles: [ownedFile, "foreign.ts"],
-        },
+        historical,
       });
       const historicalRecordContent = await fs.readFile(
         historicalRecord.record.filePath,
@@ -6099,7 +6109,7 @@ tags:
     }
   });
 
-  it("blocks completion when changed-file audit sees unlocked paths", async () => {
+  it("completes a protected PR without legacy path-lock coverage", async () => {
     const root = await mkTmpRoot();
     try {
       initGitRepo(root);
@@ -6139,12 +6149,15 @@ links:
       ]);
       publishWorkPr(root, '214-completion-audit.md');
       await fs.writeFile(path.join(root, 'notes.txt'), 'PR input\n');
-      expect(() => runCliJson(root, ['work','complete','wi-214','--claim',token,'--json'],publishFixtureHead(root,['notes.txt']))).toThrow('WORK_PR_SCOPE_UNCOVERED');
+      expect(runCliJson(root, ['work','complete','wi-214','--claim',token,'--json'],publishFixtureHead(root,['notes.txt']))).toMatchObject({
+        taskId: 'wi-214',
+        toStatus: 'completed',
+      });
       const workItem = await fs.readFile(
         path.join(root, "backlog/214-completion-audit.md"),
         "utf8",
       );
-      expect(workItem).toContain("status: ready");
+      expect(workItem).toContain("status: completed");
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

@@ -15,7 +15,7 @@ import { loadTaskModel } from "./model.js";
 import { openRuntimeSqliteStore } from "../runtime/index.js";
 import { canonicalizeClaimScopeRef } from "../runtime/scope-locks.js";
 import { getClaimStatus } from "./claims.js";
-import { auditPullRequestScope, pinnedBlob, type PullRequestScope } from '../work/pull-request-scope.js';
+import { pinnedBlob, verifyPullRequestScope, type PullRequestScope } from '../work/pull-request-scope.js';
 import { TaskCommandError } from "./errors.js";
 
 export interface RecordPayload {
@@ -468,7 +468,7 @@ export async function recordTaskEvidence(options: {
 
   const binding = {root: rootDir, taskId: claim.taskId,
     claimId: options.claimId, workItem: workItemPreflight.filePath, newRecord: recordPreflight.filePath};
-  const scope = historical ? undefined : auditPullRequestScope(binding);
+  const scope = historical ? undefined : verifyPullRequestScope(binding);
   const runtimeAudit = historical && runRuntimeClaimCoverageAudit({
     rootDir,
     taskId: claim.taskId,
@@ -476,7 +476,7 @@ export async function recordTaskEvidence(options: {
       path.relative(rootDir, recordPreflight.filePath).split(path.sep).join("/"),
       workItemPreflight.filePath,
     ],
-    excludedPaths: historical?.changedFiles,
+    excludedPaths: historical.changedFiles,
   });
   if (runtimeAudit && !runtimeAudit.passed) {
     throw new TaskCommandError(
@@ -486,7 +486,7 @@ export async function recordTaskEvidence(options: {
     );
   }
 
-  if (scope) auditPullRequestScope(binding, scope);
+  if (scope) verifyPullRequestScope(binding, scope);
   const record = await createRecord({
     rootDir,
     ...recordOptions,

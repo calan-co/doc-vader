@@ -16,7 +16,7 @@ const profilePath = 'schemas/work-management/workflows/default/transition-profil
 const shapePath = 'schemas/work-management/support/transition-profile.schema.json';
 const defsPath = path.join(path.dirname(profilePath),'status-definitions.json');
 const payload = { id: 'record:ci', summary: 'Test results', observation: 'Tests passed' };
-function project(pr?: string, fault = '', publishedInput?: string) {
+function project(pr?: string, fault = '', publishedInput?: string, withoutPathLocks = false) {
   const root = mkdtempSync(path.join(tmpdir(), 'pr-scope-')); roots.push(root);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
   // Substitute only provider metadata and the Git transport. Local Git reads real commits.
@@ -207,14 +207,16 @@ function project(pr?: string, fault = '', publishedInput?: string) {
   }
   const claim = run('work','claim','wi-123','--json'); expect(claim.status,claim.stderr).toBe(0);
   const token = JSON.parse(claim.stdout).claimToken;
-  const locks = run('lock','create','--claim',token,wi,record,...(fault === 'local-wi' ? ['feature.txt'] : []),...(collision ? ['backlog/001-other.md'] : []),'--json'); expect(locks.status,locks.stderr).toBe(0);
+  if (!withoutPathLocks) {
+    const locks = run('lock','create','--claim',token,wi,record,...(fault === 'local-wi' ? ['feature.txt'] : []),...(collision ? ['backlog/001-other.md'] : []),'--json'); expect(locks.status,locks.stderr).toBe(0);
+  }
   return {root,git,run,token};
 }
 it.each(['staging','ready'])('recovers using only published staging inputs and the mandatory inherited WI: %s', {timeout:30_000}, mode => {
   const {run}=project('https://github.com/example/repo/pull/91',`recover-${mode}`);
   const args=['work','recover','wi-123','--branch','feature/123','--json'];
   const dry=run(...args,'--dry-run'); expect(dry.status,dry.stderr).toBe(0);
-  expect(JSON.parse(dry.stdout).plannedInitialLockPaths.sort()).toEqual([wi,record]);
+  expect(JSON.parse(dry.stdout).plannedInitialLockPaths).toEqual([]);
   const real=run(...args); expect(real.status,real.stderr).toBe(0);
   expect(JSON.parse(real.stdout)).toMatchObject({executionLogEntry:{state:'completed'},transition:{frontmatter:{status:'ready'}}});
 });
@@ -250,14 +252,13 @@ it.each(['lf-to-crlf','crlf-to-lf'])('refuses a Git-clean change in covered inpu
   try { expect(store.listExecutionLogEntries().map(entry => entry.state)).not.toContain('completed'); }
   finally { store.close(); }
 });
-it('plans both sides of a published rename but refuses to write the WI under rename policy', {timeout:30_000}, () => {
-  const {run,root}=project('https://github.com/example/repo/pull/91','recover-rename');
-  const before=readFileSync(path.join(root,wi));
+it('recovers a published rename without path locks while retaining pinned input checks', {timeout:30_000}, () => {
+  const {run}=project('https://github.com/example/repo/pull/91','recover-rename');
   const args=['work','recover','wi-123','--json'];
   const preview=run(...args,'--dry-run'); expect(preview.status,preview.stderr).toBe(0);
-  expect(JSON.parse(preview.stdout).plannedInitialLockPaths.sort()).toEqual([wi,record,'renamed.txt','staging-only.txt']);
-  const write=run(...args); expect(write.status,write.stderr).toBe(1);
-  expect(readFileSync(path.join(root,wi))).toEqual(before);
+  expect(JSON.parse(preview.stdout).plannedInitialLockPaths).toEqual([]);
+  const write=run(...args); expect(write.status,write.stderr).toBe(0);
+  expect(JSON.parse(write.stdout)).toMatchObject({transition:{frontmatter:{status:'ready'}}});
 });
 it.each(['wrong-branch','requested-branch','moved-base','retarget','stale-base','missing','ambiguous-link','ambiguous-base','dirty','removed-link','moved-wi','type-change','sparse-relocation'])('linked recovery refuses %s before force, reclaim or writes', {timeout:30_000}, fault => {
   const {root,git,run}=project('https://github.com/example/repo/pull/91',`recover-${fault}`);
@@ -335,19 +336,19 @@ it.each(['link-move','link-edit','link-symlink'])('retains the created Record wi
   expect(readFileSync(path.join(root,surviving),'utf8')).toBe(before + (fault === 'link-edit' ? 'concurrent edit\n' : ''));
   if (fault === 'link-move') expect(existsSync(path.join(root,wi))).toBe(false);
 });
-it.each([['gitlink','module'],['replacement','dependency.txt']])('covers the original published input despite local %s settings', {timeout:30_000}, (fault,extraInput) => {
-  const {root,run,git,token}=project('https://github.com/example/repo/pull/91',fault);
-  const args = ['work','record','--claim',token,'--type','test-result','--payload','-','--json'];
-  expect(git('diff','--name-only','staging...HEAD')).toBe(wi);
-  const before = readFileSync(path.join(root,wi));
-  const uncovered = run(...args);
-  expect(uncovered.status,uncovered.stderr).toBe(1);
-  expect(JSON.parse(uncovered.stderr).error.code,uncovered.stderr).toBe('WORK_PR_SCOPE_UNCOVERED');
-  expect(readFileSync(path.join(root,wi))).toEqual(before); expect(existsSync(path.join(root,record))).toBe(false);
-  const lock = run('lock','create','--claim',token,extraInput,'--json'); expect(lock.status,lock.stderr).toBe(0);
-  const covered = run(...args); expect(covered.status,covered.stderr).toBe(0);
-  expect(JSON.parse(covered.stdout).scope).toMatchObject({inputs:[wi,extraInput],outputs:[wi,record],base:git('rev-parse','staging')});
+it.each([['gitlink','module'],['replacement','dependency.txt']])('records against the original published input despite local %s settings without lock coverage', {timeout:30_000}, (fault,extraInput) => {
+  const {run,git,token}=project('https://github.com/example/repo/pull/91',fault);
+  const result = run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout).scope).toMatchObject({inputs:[wi,extraInput],outputs:[wi,record],base:git('rev-parse','staging')});
 });
+it('records evidence with an active protected-PR claim but no legacy path locks', {timeout:30_000}, () => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91', '', undefined, true);
+  const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(0);
+  expect(readFileSync(path.join(root,wi),'utf8')).toContain('[[record-ci]]');
+});
+
 it('uses Git three-dot paths as inputs and separately locks generated record and WI outputs', {timeout:30_000}, () => {
   const {root,git,run,token}=project('https://github.com/example/repo/pull/91');
   const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
@@ -357,11 +358,16 @@ it('uses Git three-dot paths as inputs and separately locks generated record and
   expect(readFileSync(path.join(root,record),'utf8')).toContain(scope.digest);
   expect(readFileSync(path.join(root,record),'utf8')).not.toContain(token);
 });
-it.each(['fork','stale','offline','unlocked-wi','unlocked-record'])('refuses %s without writing either output', {timeout:30_000}, fault => {
+it.each(['fork','stale','offline'])('refuses %s without writing either output', {timeout:30_000}, fault => {
   const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
-  if (fault.startsWith('unlocked')) expect(run('lock','rm','--claim',token,fault==='unlocked-wi'?wi:record,'--json').status).toBe(0);
   const before=readFileSync(path.join(root,wi)); const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
   expect(result.status).toBe(1); expect(readFileSync(path.join(root,wi))).toEqual(before); expect(existsSync(path.join(root,record))).toBe(false);
+});
+it.each(['unlocked-wi','unlocked-record'])('records without the %s legacy lock', {timeout:30_000}, fault => {
+  const {root,run,token}=project('https://github.com/example/repo/pull/91',fault);
+  expect(run('lock','rm','--claim',token,fault==='unlocked-wi'?wi:record,'--json').status).toBe(0);
+  const result=run('work','record','--claim',token,'--type','test-result','--payload','-','--json');
+  expect(result.status,result.stderr).toBe(0); expect(readFileSync(path.join(root,wi),'utf8')).toContain('[[record-ci]]');
 });
 it.each(['duplicate','non-wi'])('rejects %s identity before creating or linking ordinary evidence', {timeout:30_000}, fault => {
   const {root,run,token}=project('https://github.com/example/repo/pull/91', fault);
@@ -427,6 +433,14 @@ it.each(['lint-complete','failed-complete','fenced-complete','scan-complete'])('
     git('update-ref','refs/remotes/origin/feature/123','staging');
     lint(terminal,false);
   }
+});
+
+it('completes canonically with an active protected-PR claim but no legacy path locks', {timeout:30_000}, () => {
+  const {root,git,run,token}=project('https://github.com/example/repo/pull/91','lint-complete',undefined,true);
+  git('update-ref','refs/remotes/origin/feature/123','HEAD'); git('update-ref','refs/remotes/origin/staging','staging');
+  const result=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
+  expect(result.status,result.stderr).toBe(0);
+  expect(readFileSync(path.join(root,wi),'utf8')).toContain('rule: completed-from-ready');
 });
 
 it('does not authorize a terminal receipt using a later local-only policy rule', {timeout:30_000}, () => {

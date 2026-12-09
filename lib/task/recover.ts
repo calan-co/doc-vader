@@ -16,7 +16,7 @@ import {
   type TransitionWorkItemResult,
 } from "../work-management/index.js";
 import { parseDocumentFrontmatter } from "../work/projection.js";
-import { auditPullRequestScope, hasRecoveryPrLink, matchesRecoveryOutput, pinRecoveryPullRequest } from "../work/pull-request-scope.js";
+import { hasRecoveryPrLink, matchesRecoveryOutput, pinRecoveryPullRequest, verifyPullRequestScope } from "../work/pull-request-scope.js";
 import { TaskCommandError } from "./errors.js";
 import { loadTaskModel } from "./model.js";
 import {
@@ -514,7 +514,7 @@ export async function recoverTaskClaim(
     throw new TaskCommandError('WORK_PR_SCOPE_INVALID', 'Recovery checkout does not match the published source or is mid-operation.');
   }
   // Only unlinked recovery may derive locks from default-branch history or local edits.
-  const initialLockPaths = [...new Set(pinned ? [...pinned.outputs, ...pinned.inputs] : [
+  const initialLockPaths = pinned ? [] : [...new Set([
     asRelativeRepoPath(rootDir, task.filePath),
     ...collectBranchDiffPaths(rootDir)
       .filter(entry => !isRuntimeInternalPath(entry))
@@ -609,38 +609,37 @@ export async function recoverTaskClaim(
         ...nextState,
         verifyBeforeWrite: pinned ? filePath => {
           if (filePath !== transition?.filePath) throw new TaskCommandError('WORK_PR_SCOPE_INVALID', 'Recovery output changed');
-          auditPullRequestScope({...target, claimId: claimResult.claimToken}, pinned);
+          verifyPullRequestScope({...target, claimId: claimResult.claimToken}, pinned);
         } : undefined,
       });
 
-      const legacyReady = !pinned && recoverableReadyRuntimeState && !options.force;
-      const audit = legacyReady
-          ? store.auditClaimedPaths(claimResult.claimToken, [task.filePath])
-          : runRuntimeClaimCoverageAudit({
-              rootDir,
-              taskId: task.id,
-              requiredPaths: pinned ? initialLockPaths : [task.filePath],
-              mergeTargetRef: pinned?.base,
-            });
-      const auditPassed = legacyReady
-          ? audit.diagnostics.length === 0 && audit.renameDiagnostics.length === 0
-          : audit.passed;
-      const scopeChanged = pinned && (
-        audit.headSha !== pinned.head || audit.headRef !== pinned.source ||
-        audit.claim?.claim_token !== claimResult.claimToken ||
-        audit.changedPaths.some(file => !initialLockPaths.includes(file)) ||
-        !output || !matchesRecoveryOutput(rootDir, pinned, output.bytes, output.before)
-      );
-      if (!auditPassed || scopeChanged) {
-        throw new TaskCommandError(
-          "TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED",
-          `Task '${task.id}' recovery failed the changed-file lock audit.`,
-          {
-            taskId: task.id,
-            claimToken: claimResult.claimToken,
-            audit,
-          },
-        );
+      if (pinned) {
+        if (!output || !matchesRecoveryOutput(rootDir, pinned, output.bytes, output.before)) {
+          throw new TaskCommandError(
+            "TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED",
+            `Task '${task.id}' recovery output changed before completion.`,
+            { taskId: task.id, claimToken: claimResult.claimToken },
+          );
+        }
+      } else {
+        const legacyReady = recoverableReadyRuntimeState && !options.force;
+        const audit = legacyReady
+            ? store.auditClaimedPaths(claimResult.claimToken, [task.filePath])
+            : runRuntimeClaimCoverageAudit({
+                rootDir,
+                taskId: task.id,
+                requiredPaths: [task.filePath],
+              });
+        const auditPassed = legacyReady
+            ? audit.diagnostics.length === 0 && audit.renameDiagnostics.length === 0
+            : audit.passed;
+        if (!auditPassed) {
+          throw new TaskCommandError(
+            "TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED",
+            `Task '${task.id}' recovery failed the changed-file lock audit.`,
+            { taskId: task.id, claimToken: claimResult.claimToken, audit },
+          );
+        }
       }
 
       const completed = store.completeRuntimeExecution(claimResult.claimToken);

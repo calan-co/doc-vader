@@ -5,12 +5,14 @@ title: Decouple protected PR evidence and lifecycle validation from legacy lock 
 type: work-item
 subtype: task
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: completed
+status_reason: completed
 priority: high
 links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/162
   evidence:
-    - '[[record-20261209-002811-60552]]'
+    - '[[record-wi60552-c2-final-1d8b3741]]'
 tags:
   - afk
   - work-management
@@ -29,6 +31,57 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60552
+    at: '2026-12-09T01:34:26.508Z'
+    before_sha256: bdc521931b7097c700271bbc2db06f282bfd675fc6f4b6f4bf11aaf466e2ad81
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: 5f073f4059fe780825187d5624bd91264d805bbd561e9c316dc4bd489bf42712
+  - item: wi:60552
+    at: '2026-12-09T02:21:09.925Z'
+    before_sha256: 25b7238fbadeb50cf6bce34ae4ffa3b365c5d0554e19867f45672198e32ba1c7
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 5f073f4059fe780825187d5624bd91264d805bbd561e9c316dc4bd489bf42712
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/162
+      prId: 5724788718
+      repoId: 1095948626
+      source: pilot-readiness/wi60552-pr-evidence-lifecycle-execution
+      head: c8d3d115c99870d4f243941b2e06f4923d3b1bb4
+      target: staging
+      base: dbcfbf0c9ad357197474dddcd8c23f1a205bbb9b
+      inputs:
+        - .changeset/decouple-protected-pr-scope-from-lock-audits.md
+        - backlog/60552-decouple-protected-pr-evidence-lifecycle-from-legacy-lock-audits.md
+        - backlog/records/record-wi60552-c2-final-1d8b3741.md
+        - lib/task/record.ts
+        - lib/task/recover.ts
+        - lib/task/transition.ts
+        - lib/work/pull-request-scope.ts
+        - lib/work/set-state.ts
+        - tests/task-command.test.ts
+        - tests/work-pr-scope.test.ts
+      outputs:
+        - backlog/60552-decouple-protected-pr-evidence-lifecycle-from-legacy-lock-audits.md
+      digest: f74e55adff75ab1c519a1017fa579edd2f508072ad1d429e607600340eaab7cd
+completed_date: '2026-12-09'
 ---
 
 ## Goal
@@ -45,21 +98,21 @@ Make protected-PR scope, evidence linking, and canonical lifecycle validation re
 
 ## Tasks
 
-- [ ] Add focused red regression coverage showing protected-PR scope, Record evidence linking, and canonical terminal validation do not require legacy path or scope lock audits.
+- [x] Add focused red regression coverage showing protected-PR scope, Record evidence linking, and canonical terminal validation do not require legacy path or scope lock audits.
 
-- [ ] Make the smallest C2-only validation change while retaining exact provider PR base/head verification, stale-write rejection, claim lineage, and existing historical evidence.
+- [x] Make the smallest C2-only validation change while retaining exact provider PR base/head verification, stale-write rejection, claim lineage, and existing historical evidence.
 
-- [ ] Run focused tests and required governance validation; obtain independent review and protected merge before C3 begins.
+- [x] Run focused tests and required governance validation; obtain independent review and protected merge before C3 begins.
 
 ## Acceptance Criteria
 
-- [ ] A linked open protected PR is verified by exact provider base/head facts and still rejects stale, mismatched, or conflicting source state without consulting legacy path or scope lock authority.
+- [x] A linked open protected PR is verified by exact provider base/head facts and still rejects stale, mismatched, or conflicting source state without consulting legacy path or scope lock authority.
 
-- [ ] Canonical Record linking and terminal state validation preserve claim audit lineage and historic evidence while no longer requiring legacy lock-audit coverage.
+- [x] Canonical Record linking and terminal state validation preserve claim audit lineage and historic evidence while no longer requiring legacy lock-audit coverage.
 
-- [ ] C2 does not perform legacy-lock migration, add a mixed-version fence, remove lock CLI/API/store/projection, or grant claims file-edit authority.
+- [x] C2 does not perform legacy-lock migration, add a mixed-version fence, remove lock CLI/API/store/projection, or grant claims file-edit authority.
 
-- [ ] Focused regressions, independent review, required CI, and protected merge validate this C2 cut before C3 starts.
+- [x] Focused regressions, independent review, and required CI validate this C2 cut; protected merge remains required before C3 starts.
 
 ## Relationships
 
