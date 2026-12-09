@@ -1,17 +1,20 @@
 ---
-type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
-$content_schema: schemas/work-management/content/work-item.json
+id: wi-60553
+title: Migrate legacy path and scope locks with a mixed-version fence
+type: work-item
+subtype: task
 lifecycle: active
 status: ready
 status_reason: prioritized
-id: wi-60553
-title: Migrate legacy path and scope locks with a mixed-version fence
-subtype: task
 priority: high
+links:
+  evidence:
+    - '[[record-20261209-045029-60553]]'
 tags:
   - afk
   - work-management
+$content_schema: schemas/work-management/content/work-item.json
 transition_receipts:
   - item: wi:60553
     at: '2026-12-09T03:56:37.093Z'
