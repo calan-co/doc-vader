@@ -86,10 +86,10 @@ export async function stageWorkGraphUacFixture(rootDir: string): Promise<void> {
     database
       .prepare(
         `UPDATE claim_scope_locks
-            SET acquired_at = ?, updated_at = ?
+            SET acquired_at = ?, updated_at = ?, writer_generation = ?
           WHERE claim_token = ? AND scope_ref = ? AND lock_mode = 'read'`,
       )
-      .run(readLockAcquiredAt, readLockAcquiredAt, claimToken, "wi:70002");
+      .run(readLockAcquiredAt, readLockAcquiredAt, "c3:fixture", claimToken, "wi:70002");
   } finally {
     database.close();
   }

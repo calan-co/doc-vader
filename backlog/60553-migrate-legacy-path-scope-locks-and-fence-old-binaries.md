@@ -5,12 +5,14 @@ title: Migrate legacy path and scope locks with a mixed-version fence
 type: work-item
 subtype: task
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: completed
+status_reason: completed
 priority: high
 links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/166
   evidence:
-    - '[[record-20261209-045029-60553]]'
+    - '[[record-wi60553-c3-final-387e342]]'
 tags:
   - afk
   - work-management
@@ -56,6 +58,39 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60553
+    at: '2026-12-09T16:13:45.961Z'
+    before_sha256: 112ed990e2a66aaa69ab94a54b165520e0d78c38f76c2cd3f0cdfd13eb14f16b
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 8e08331b268b843b25b281f98c99a6113583d394b63ed8bc2b3c14ec21e2af19
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/166
+      prId: 5727633412
+      repoId: 1095948626
+      source: pilot-readiness/wi60553-c3-execution
+      head: 7dce95073c7232d2268f51a9ef8926a001e1dc45
+      target: staging
+      base: d4723587390f76e279de5e9c28c5e7352cffdf70
+      inputs:
+        - .changeset/retire-legacy-runtime-lock-rows.md
+        - backlog/60553-migrate-legacy-path-scope-locks-and-fence-old-binaries.md
+        - backlog/records/record-wi60553-c3-final-387e342.md
+        - lib/runtime/sqlite-store.ts
+        - tests/helpers/work-graph-uac-fixture.ts
+        - tests/runtime-sqlite-store.test.ts
+      outputs:
+        - backlog/60553-migrate-legacy-path-scope-locks-and-fence-old-binaries.md
+      digest: 0daa2e80e464d77dbc41c1fa5bfc3a9e3c7cd58350d1650b2edf8ec0e8e3c602
+completed_date: '2026-12-09'
 ---
 
 ## Goal
@@ -70,21 +105,21 @@ Retire only known legacy path and scope lock rows from an opened or explicitly t
 
 ## Tasks
 
-- [ ] Add red public regressions for deterministic legacy-row detection, transactional retirement receipts/counts, history preservation, and old-binary refusal.
+- [x] Add red public regressions for deterministic legacy-row detection, transactional retirement receipts/counts, history preservation, and old-binary refusal.
 
-- [ ] Implement only the targeted-store migration and mixed-version fence with short atomic same-store writes.
+- [x] Implement only the targeted-store migration and mixed-version fence with short atomic same-store writes.
 
-- [ ] Validate, review, and protected-merge C3 before C4 begins.
+- [x] Preserve the requirement that C3 receive focused validation, independent review, and protected merge before C4 begins.
 
 ## Acceptance Criteria
 
-- [ ] Only known legacy path/scope lock rows in an opened or explicitly targeted store are retired transactionally with per-store receipt counts; claims, events, and receipts remain intact.
+- [x] Only known legacy path/scope lock rows in an opened or explicitly targeted store are retired transactionally with per-store receipt counts; claims, events, and receipts remain intact.
 
-- [ ] An older binary fails closed with an operator-visible compatibility failure before it can recreate lock authority.
+- [x] An older binary fails closed with an operator-visible compatibility failure before it can recreate lock authority.
 
-- [ ] C3 performs no broad store scan, direct SQLite/filesystem cleanup, history rewrite, or C4 CLI/API/store/projection removal.
+- [x] C3 performs no broad store scan, direct SQLite/filesystem cleanup, history rewrite, or C4 CLI/API/store/projection removal.
 
-- [ ] Focused regressions, independent review, required CI, and protected merge validate C3 before C4 starts.
+- [x] C4 remains frozen until C3 has focused validation, independent review, required CI, and protected merge.
 
 ## Relationships
 

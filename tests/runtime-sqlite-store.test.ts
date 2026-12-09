@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -297,7 +298,7 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
         .prepare("PRAGMA table_info(execution_log)")
         .all() as Array<{ name: string }>;
 
-      expect(firstMigrationCount.count).toBe(4);
+      expect(firstMigrationCount.count).toBe(5);
       expect(claimColumns.map((column) => column.name)).toEqual([
         "schema_version",
         "claim_token",
@@ -323,6 +324,7 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
         "target_id",
         "created_at",
         "metadata",
+        "writer_generation",
       ]);
       expect(executionLogColumns.map((column) => column.name)).toEqual([
         "id",
@@ -350,7 +352,7 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
           reopened.database
             .prepare("SELECT count(*) AS count FROM runtime_migrations")
             .get(),
-        ).toMatchObject({ count: 4 });
+        ).toMatchObject({ count: 5 });
       } finally {
         reopened?.close();
       }
@@ -362,6 +364,71 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
           // Ignore double-close from the reopened validation path.
         }
       }
+    }
+  });
+
+  it("retires populated pre-C3 lock rows transactionally and preserves claim history", async () => {
+    const root = await mkRoot();
+    const runtime = path.join(root, ".doc-vader", "runtime");
+    await fs.mkdir(runtime, { recursive: true });
+    const legacy = new DatabaseSync(path.join(runtime, "runtime.sqlite"));
+    try {
+      legacy.exec(`
+        CREATE TABLE runtime_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE claims (schema_version TEXT NOT NULL, claim_token TEXT PRIMARY KEY, target_type TEXT NOT NULL, target_id TEXT NOT NULL, holder TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, metadata TEXT, last_seen_at TEXT) WITHOUT ROWID;
+        CREATE TABLE locks (schema_version TEXT NOT NULL, key TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, claim_token TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, created_at TEXT NOT NULL, metadata TEXT) WITHOUT ROWID;
+        CREATE TABLE execution_log (id INTEGER PRIMARY KEY AUTOINCREMENT, schema_version TEXT NOT NULL, claim_token TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL);
+        CREATE TABLE claim_scope_locks (schema_version TEXT NOT NULL, claim_token TEXT NOT NULL, scope_ref TEXT NOT NULL, lock_mode TEXT NOT NULL, policy_name TEXT NOT NULL, acquired_at TEXT NOT NULL, updated_at TEXT NOT NULL, lifecycle_state TEXT NOT NULL, released_at TEXT, metadata TEXT, PRIMARY KEY (claim_token, scope_ref, lock_mode)) WITHOUT ROWID;
+        CREATE TABLE historical_merge_manifests (claim_token TEXT PRIMARY KEY, target_id TEXT NOT NULL, commit_sha TEXT NOT NULL, changed_paths TEXT NOT NULL, verified_at TEXT NOT NULL) WITHOUT ROWID;
+        CREATE VIEW runtime_claims AS SELECT *, 'active' AS state FROM claims;
+      `);
+      for (const id of ["0001-initial-runtime-entities", "0002-claim-last-seen", "0003-claim-scope-locks", "0004-historical-merge-manifests"]) legacy.prepare("INSERT INTO runtime_migrations VALUES (?, ?)").run(id, "2026-01-01T00:00:00.000Z");
+      legacy.prepare("INSERT INTO claims VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-claim", "task", "wi-legacy", "holder", "2099-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z", null, "2026-01-01T00:00:00.000Z");
+      legacy.prepare("INSERT INTO execution_log (schema_version, claim_token, target_type, target_id, state, reason, created_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-claim", "task", "wi-legacy", "running", "started", "2026-01-01T00:00:00.000Z", "{}");
+      legacy.prepare("INSERT INTO locks VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-lock", "docs/legacy.md", "legacy-claim", "task", "wi-legacy", "2026-01-01T00:00:00.000Z", null);
+      legacy.prepare("INSERT INTO claim_scope_locks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(RUNTIME_SCHEMA_VERSION, "legacy-claim", "wi:legacy", "execute", "ExecuteLockPolicy", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z", "active", null, null);
+      legacy.exec("CREATE TRIGGER force_retirement_rollback BEFORE DELETE ON locks BEGIN SELECT RAISE(ABORT, 'forced rollback'); END;");
+    } finally { legacy.close(); }
+    expect(() => openRuntimeSqliteStore({ rootDir: root })).toThrow(/forced rollback/);
+    const afterFailure = new DatabaseSync(path.join(runtime, "runtime.sqlite"));
+    try {
+      expect(afterFailure.prepare("SELECT count(*) AS count FROM locks").get()).toMatchObject({ count: 1 });
+      expect(afterFailure.prepare("SELECT count(*) AS count FROM runtime_migrations WHERE id = ?").get("0005-retire-legacy-locks-and-fence-writers")).toMatchObject({ count: 0 });
+      afterFailure.exec("DROP TRIGGER force_retirement_rollback;");
+    } finally { afterFailure.close(); }
+    const store = openRuntimeSqliteStore({ rootDir: root });
+    try {
+      expect(store.listLocks()).toEqual([]);
+      expect(store.listScopeLocks()).toEqual([]);
+      expect(store.getClaimByToken("legacy-claim")).toBeTruthy();
+      expect(store.database.prepare("SELECT count(*) AS count FROM execution_log").get()).toMatchObject({ count: 1 });
+      expect(store.database.prepare("SELECT locks_retired, scope_locks_retired FROM runtime_lock_retirement_receipts").get()).toEqual({ locks_retired: 1, scope_locks_retired: 1 });
+      store.close();
+      const reopened = openRuntimeSqliteStore({ rootDir: root });
+      try { expect(reopened.database.prepare("SELECT count(*) AS count FROM runtime_lock_retirement_receipts").get()).toMatchObject({ count: 1 }); }
+      finally { reopened.close(); }
+    } finally { try { store.close(); } catch {} }
+  });
+
+  it("rejects pre-C3 named-column lock writes while current writers remain usable", async () => {
+    const root = await mkRoot();
+    const store = openRuntimeSqliteStore({ rootDir: root });
+    try {
+      store.insertClaim(makeClaim());
+      expect(() => store.database.prepare(
+        `INSERT INTO locks (schema_version, key, path, claim_token, target_type, target_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(RUNTIME_SCHEMA_VERSION, "old-writer-lock", "docs/old.md", "claim_01jz4v5c6d7e8f9g0h1j2k3l4m", "task", "wi-old", "2026-01-01T00:00:00.000Z")).toThrow(/incompatible/);
+      expect(store.listLocks()).toEqual([]);
+      expect(store.insertLock(makeLockRow())).toMatchObject({ path: "docs/runtime-entity-schemas.md" });
+      expect(() => store.database.prepare("UPDATE locks SET path = ?")
+        .run("docs/old-update.md")).toThrow(/incompatible/);
+      store.insertScopeLock({ schema_version: RUNTIME_SCHEMA_VERSION, claim_token: "claim_01jz4v5c6d7e8f9g0h1j2k3l4m", scope_ref: "wi:old", lock_mode: "execute", policy_name: "ExecuteLockPolicy", acquired_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z", lifecycle_state: "active" });
+      expect(() => store.database.prepare("UPDATE claim_scope_locks SET lifecycle_state = 'released'")
+        .run()).toThrow(/incompatible/);
+      expect(store.listScopeLocks()).toMatchObject([{ lifecycle_state: "active" }]);
+    } finally {
+      store.close();
     }
   });
 
@@ -767,8 +834,9 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
               target_type,
               target_id,
               created_at,
-              metadata
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              metadata,
+              writer_generation
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             row.schema_version,
@@ -779,6 +847,7 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
             row.target_id,
             row.created_at,
             JSON.stringify(row.metadata),
+            "c3:test",
           );
       };
 
