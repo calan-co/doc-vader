@@ -11,7 +11,7 @@ import {
 import { compilePinnedTransitionProfile, evaluateTransition } from "../work-management/frontmatter-lint.js";
 import { evaluateTransition as evaluatePinnedTransition } from '../work-management/state-transition-evaluator.js';
 import { resolveStateVector } from "../work-management/transition-profile.js";
-import { auditPullRequestScope, matchingPinnedBlob, pinnedBlob, verifiedPolicyBlobs, type PullRequestScope } from '../work/pull-request-scope.js';
+import { matchingPinnedBlob, pinnedBlob, verifyPullRequestScope, verifiedPolicyBlobs, type PullRequestScope } from '../work/pull-request-scope.js';
 import { getClaimStatus } from "./claims.js";
 import { TaskCommandError } from "./errors.js";
 import { resolveCanonicalItem } from '../work/canonical-item.js';
@@ -294,7 +294,7 @@ async function checkCompletedTransition(
     );
   }
 
-  const scope = auditPullRequestScope({ root: rootDir, taskId: task.id, claimId, workItem: task.filePath, candidateBytes: task.bytes });
+  const scope = verifyPullRequestScope({ root: rootDir, taskId: task.id, claimId, workItem: task.filePath, candidateBytes: task.bytes });
   const canonicalConfig = '.doc-vader/backlog-consumer.json';
   let recordsDir: string;
   try {
@@ -437,7 +437,7 @@ async function applyTaskTransition(options: {
   }
 
   const verifyBeforeWrite = prScope ? (workItem: string) => {
-    auditPullRequestScope({ root: options.rootDir, taskId: options.task.id, claimId: options.claimId, workItem }, prScope);
+    verifyPullRequestScope({ root: options.rootDir, taskId: options.task.id, claimId: options.claimId, workItem }, prScope);
   } : undefined;
 
   const workItem = proposed

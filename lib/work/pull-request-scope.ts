@@ -257,24 +257,31 @@ export function pinRecoveryPullRequest(target: ScopeTarget, expected?: RecoveryS
   return {...receipt, rawInputs};
 }
 
-export function auditPullRequestScope(options: ScopeTarget & {claimId: string}, expected?: PullRequestScope): PullRequestScope {
+export function verifyPullRequestScope(options: ScopeTarget & {claimId: string}, expected?: PullRequestScope): PullRequestScope {
   const {root, claimId, taskId} = options;
   if (!existsSync(path.join(root,'.doc-vader/runtime/runtime.sqlite'))) throw new TaskCommandError('TASK_RUNTIME_CLAIM_MISSING','An active runtime claim is required.');
   const {receipt} = pinPullRequestScope(options, expected);
+  const store = openRuntimeSqliteStore({rootDir:root});
+  try {
+    if (!isActiveRuntimeTaskClaim(store.getClaimByToken(claimId), taskId)) fail('No active matching runtime claim');
+  } finally { store.close(); }
+  assertClean(root);
+  return receipt;
+}
+
+export function auditPullRequestScope(options: ScopeTarget & {claimId: string}, expected?: PullRequestScope): PullRequestScope {
+  const {root, claimId} = options;
+  const receipt = verifyPullRequestScope(options, expected);
   const {inputs, outputs} = receipt;
   const store = openRuntimeSqliteStore({rootDir:root});
   try {
-    const claim = store.getClaimByToken(claimId);
-    if (!isActiveRuntimeTaskClaim(claim, taskId)) fail('No active matching runtime claim');
     const base = {mergeTargetRef:receipt.base};
-    // Preserve freshness, mergeability and rename policy; additionally require *all* input
-    // locks without historical exemptions. Output locks never enlarge the input changeset.
+    // Legacy callers retain full path-lock coverage until the C3/C4 migration cuts.
     const changes = store.auditChangedFiles(claimId,base);
     for (const audit of [changes,store.auditClaimedPaths(claimId,inputs,base),store.auditClaimedPaths(claimId,outputs,base)]) {
       if (!audit.passed) throw new TaskCommandError('WORK_PR_SCOPE_UNCOVERED','PR scope or mandatory output lacks valid claim coverage.',{paths:audit.diagnostics.map(d=>d.path),fresh:audit.fresh,mergeable:audit.mergeable});
     }
     if (JSON.stringify(changes.changedPaths.slice().sort()) !== JSON.stringify(inputs)) fail('Runtime changed paths differ from pinned Git scope');
   } finally { store.close(); }
-  assertClean(root);
   return receipt;
 }

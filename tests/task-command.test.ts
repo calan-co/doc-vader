@@ -6099,7 +6099,7 @@ tags:
     }
   });
 
-  it("blocks completion when changed-file audit sees unlocked paths", async () => {
+  it("completes a protected PR without legacy path-lock coverage", async () => {
     const root = await mkTmpRoot();
     try {
       initGitRepo(root);
@@ -6139,12 +6139,15 @@ links:
       ]);
       publishWorkPr(root, '214-completion-audit.md');
       await fs.writeFile(path.join(root, 'notes.txt'), 'PR input\n');
-      expect(() => runCliJson(root, ['work','complete','wi-214','--claim',token,'--json'],publishFixtureHead(root,['notes.txt']))).toThrow('WORK_PR_SCOPE_UNCOVERED');
+      expect(runCliJson(root, ['work','complete','wi-214','--claim',token,'--json'],publishFixtureHead(root,['notes.txt']))).toMatchObject({
+        taskId: 'wi-214',
+        toStatus: 'completed',
+      });
       const workItem = await fs.readFile(
         path.join(root, "backlog/214-completion-audit.md"),
         "utf8",
       );
-      expect(workItem).toContain("status: ready");
+      expect(workItem).toContain("status: completed");
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

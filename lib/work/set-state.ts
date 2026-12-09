@@ -13,7 +13,7 @@ import { resolveStateVector } from '../work-management/transition-profile.js';
 import { evaluateTransition } from '../work-management/state-transition-evaluator.js';
 import { resolveCanonicalItem } from './canonical-item.js';
 import { parseDocumentFrontmatter, projectedDocumentIdentity } from './projection.js';
-import { auditPullRequestScope, type PullRequestScope } from './pull-request-scope.js';
+import { type PullRequestScope, verifyPullRequestScope } from './pull-request-scope.js';
 import { canonicalizeWorkItemScopeRef } from './scope-ref.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -97,7 +97,7 @@ export async function setWorkState(root: string, workId: string, opts: { status:
       try {
         try { await handle.writeFile(serialized); await handle.sync(); } finally { await handle.close(); }
         if (await realpath(file) !== file || !(await readFile(file)).equals(bytes)) throw new Error('Work Item changed before commit');
-        if (scope) auditPullRequestScope({root,taskId:data.id,claimId:opts.claim!,workItem:file}, scope);
+        if (scope) verifyPullRequestScope({root,taskId:data.id,claimId:opts.claim!,workItem:file}, scope);
         authorize();
         await rename(temp, file);
         committed = true;

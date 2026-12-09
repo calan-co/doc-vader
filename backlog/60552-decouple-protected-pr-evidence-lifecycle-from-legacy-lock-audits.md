@@ -5,8 +5,8 @@ title: Decouple protected PR evidence and lifecycle validation from legacy lock 
 type: work-item
 subtype: task
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 priority: high
 links:
   evidence:
@@ -29,6 +29,20 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60552
+    at: '2026-12-09T01:34:26.508Z'
+    before_sha256: bdc521931b7097c700271bbc2db06f282bfd675fc6f4b6f4bf11aaf466e2ad81
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: 5f073f4059fe780825187d5624bd91264d805bbd561e9c316dc4bd489bf42712
 ---
 
 ## Goal
@@ -45,9 +59,9 @@ Make protected-PR scope, evidence linking, and canonical lifecycle validation re
 
 ## Tasks
 
-- [ ] Add focused red regression coverage showing protected-PR scope, Record evidence linking, and canonical terminal validation do not require legacy path or scope lock audits.
+- [x] Add focused red regression coverage showing protected-PR scope, Record evidence linking, and canonical terminal validation do not require legacy path or scope lock audits.
 
-- [ ] Make the smallest C2-only validation change while retaining exact provider PR base/head verification, stale-write rejection, claim lineage, and existing historical evidence.
+- [x] Make the smallest C2-only validation change while retaining exact provider PR base/head verification, stale-write rejection, claim lineage, and existing historical evidence.
 
 - [ ] Run focused tests and required governance validation; obtain independent review and protected merge before C3 begins.
 
