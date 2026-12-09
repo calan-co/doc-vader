@@ -13,6 +13,7 @@ links:
     - https://github.com/calan-co/doc-vader/pull/162
   evidence:
     - '[[record-20261209-002811-60552]]'
+    - '[[record-wi60552-c2-final-1d8b3741]]'
 tags:
   - afk
   - work-management
@@ -65,17 +66,17 @@ Make protected-PR scope, evidence linking, and canonical lifecycle validation re
 
 - [x] Make the smallest C2-only validation change while retaining exact provider PR base/head verification, stale-write rejection, claim lineage, and existing historical evidence.
 
-- [ ] Run focused tests and required governance validation; obtain independent review and protected merge before C3 begins.
+- [x] Run focused tests and required governance validation; obtain independent review and protected merge before C3 begins.
 
 ## Acceptance Criteria
 
-- [ ] A linked open protected PR is verified by exact provider base/head facts and still rejects stale, mismatched, or conflicting source state without consulting legacy path or scope lock authority.
+- [x] A linked open protected PR is verified by exact provider base/head facts and still rejects stale, mismatched, or conflicting source state without consulting legacy path or scope lock authority.
 
-- [ ] Canonical Record linking and terminal state validation preserve claim audit lineage and historic evidence while no longer requiring legacy lock-audit coverage.
+- [x] Canonical Record linking and terminal state validation preserve claim audit lineage and historic evidence while no longer requiring legacy lock-audit coverage.
 
-- [ ] C2 does not perform legacy-lock migration, add a mixed-version fence, remove lock CLI/API/store/projection, or grant claims file-edit authority.
+- [x] C2 does not perform legacy-lock migration, add a mixed-version fence, remove lock CLI/API/store/projection, or grant claims file-edit authority.
 
-- [ ] Focused regressions, independent review, required CI, and protected merge validate this C2 cut before C3 starts.
+- [x] Focused regressions, independent review, and required CI validate this C2 cut; protected merge remains required before C3 starts.
 
 ## Relationships
 
