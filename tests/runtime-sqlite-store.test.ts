@@ -377,6 +377,8 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
       ).run(RUNTIME_SCHEMA_VERSION, "old-writer-lock", "docs/old.md", "claim_01jz4v5c6d7e8f9g0h1j2k3l4m", "task", "wi-old", "2026-01-01T00:00:00.000Z")).toThrow(/incompatible/);
       expect(store.listLocks()).toEqual([]);
       expect(store.insertLock(makeLockRow())).toMatchObject({ path: "docs/runtime-entity-schemas.md" });
+      expect(() => store.database.prepare("UPDATE locks SET path = ?")
+        .run("docs/old-update.md")).toThrow(/incompatible/);
     } finally {
       store.close();
     }
@@ -797,7 +799,7 @@ describe("runtime sqlite store", { timeout: integrationTestTimeoutMs() }, () => 
             row.target_id,
             row.created_at,
             JSON.stringify(row.metadata),
-            "c3",
+            "c3:test",
           );
       };
 

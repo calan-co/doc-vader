@@ -77,6 +77,10 @@ const RUNTIME_MIGRATION_ID_HISTORICAL_MERGES =
 const RUNTIME_MIGRATION_ID_LOCK_RETIREMENT_FENCE =
   "0005-retire-legacy-locks-and-fence-writers";
 const RUNTIME_LOCK_WRITER_GENERATION = "c3";
+
+function createRuntimeLockWriterGeneration(): string {
+  return `${RUNTIME_LOCK_WRITER_GENERATION}:${randomUUID()}`;
+}
 const RUNTIME_INTERNAL_PATH_PREFIX = ".doc-vader/runtime/";
 const DEFAULT_RUNTIME_CLAIM_TTL_MINUTES = 240;
 const DEFAULT_RUNTIME_CLAIM_GRACE_SECONDS = 300;
@@ -975,19 +979,25 @@ const RUNTIME_SCHEMA_MIGRATIONS = [
         DELETE FROM claim_scope_locks;
         CREATE TRIGGER reject_legacy_lock_insert
           BEFORE INSERT ON locks
-          WHEN NEW.writer_generation IS NOT '${RUNTIME_LOCK_WRITER_GENERATION}'
+          WHEN NEW.writer_generation IS NULL
+            OR NEW.writer_generation NOT LIKE '${RUNTIME_LOCK_WRITER_GENERATION}:%'
           BEGIN SELECT RAISE(ABORT, 'Runtime lock writer is incompatible; upgrade to C3.'); END;
         CREATE TRIGGER reject_legacy_lock_update
           BEFORE UPDATE ON locks
-          WHEN NEW.writer_generation IS NOT '${RUNTIME_LOCK_WRITER_GENERATION}'
+          WHEN NEW.writer_generation IS NULL
+            OR NEW.writer_generation NOT LIKE '${RUNTIME_LOCK_WRITER_GENERATION}:%'
+            OR NEW.writer_generation = OLD.writer_generation
           BEGIN SELECT RAISE(ABORT, 'Runtime lock writer is incompatible; upgrade to C3.'); END;
         CREATE TRIGGER reject_legacy_scope_lock_insert
           BEFORE INSERT ON claim_scope_locks
-          WHEN NEW.writer_generation IS NOT '${RUNTIME_LOCK_WRITER_GENERATION}'
+          WHEN NEW.writer_generation IS NULL
+            OR NEW.writer_generation NOT LIKE '${RUNTIME_LOCK_WRITER_GENERATION}:%'
           BEGIN SELECT RAISE(ABORT, 'Runtime lock writer is incompatible; upgrade to C3.'); END;
         CREATE TRIGGER reject_legacy_scope_lock_update
           BEFORE UPDATE ON claim_scope_locks
-          WHEN NEW.writer_generation IS NOT '${RUNTIME_LOCK_WRITER_GENERATION}'
+          WHEN NEW.writer_generation IS NULL
+            OR NEW.writer_generation NOT LIKE '${RUNTIME_LOCK_WRITER_GENERATION}:%'
+            OR NEW.writer_generation = OLD.writer_generation
           BEGIN SELECT RAISE(ABORT, 'Runtime lock writer is incompatible; upgrade to C3.'); END;
       `);
       database.prepare(
@@ -2273,7 +2283,7 @@ export class RuntimeSqliteStore {
                  updated_at = ?,
                  writer_generation = ?
              WHERE claim_token = ? AND scope_ref = ? AND lock_mode = ?`,
-          ).run(releasedAt, releasedAt, RUNTIME_LOCK_WRITER_GENERATION, claimToken, scopeRef, record.lock_mode);
+          ).run(releasedAt, releasedAt, createRuntimeLockWriterGeneration(), claimToken, scopeRef, record.lock_mode);
           removedLocks.push({
             ...record,
             lifecycle_state: "released",
@@ -2936,7 +2946,7 @@ export class RuntimeSqliteStore {
       lock.target_id,
       lock.created_at,
       lock.metadata === undefined ? null : stringifyCanonicalJson(lock.metadata),
-      RUNTIME_LOCK_WRITER_GENERATION,
+      createRuntimeLockWriterGeneration(),
     );
     return this.getLockByKey(lock.key)!;
   }
@@ -3078,7 +3088,7 @@ export class RuntimeSqliteStore {
       lock.lifecycle_state,
       lock.released_at ?? null,
       lock.metadata === undefined ? null : stringifyCanonicalJson(lock.metadata),
-      RUNTIME_LOCK_WRITER_GENERATION,
+      createRuntimeLockWriterGeneration(),
     );
     return this.getScopeLockByClaimTokenAndScopeRef(
       lock.claim_token,
@@ -3104,7 +3114,7 @@ export class RuntimeSqliteStore {
       lock.acquired_at,
       lock.updated_at,
       lock.metadata === undefined ? null : stringifyCanonicalJson(lock.metadata),
-      RUNTIME_LOCK_WRITER_GENERATION,
+      createRuntimeLockWriterGeneration(),
       lock.claim_token,
       lock.scope_ref,
       lock.lock_mode,
