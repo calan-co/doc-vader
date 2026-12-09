@@ -5,8 +5,8 @@ title: Migrate legacy path and scope locks with a mixed-version fence
 type: work-item
 subtype: task
 lifecycle: active
-status: running
-status_reason: implementation
+status: completed
+status_reason: completed
 priority: high
 links:
   pull_requests:
@@ -58,6 +58,39 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60553
+    at: '2026-12-09T16:13:45.961Z'
+    before_sha256: 112ed990e2a66aaa69ab94a54b165520e0d78c38f76c2cd3f0cdfd13eb14f16b
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 8e08331b268b843b25b281f98c99a6113583d394b63ed8bc2b3c14ec21e2af19
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/166
+      prId: 5727633412
+      repoId: 1095948626
+      source: pilot-readiness/wi60553-c3-execution
+      head: 7dce95073c7232d2268f51a9ef8926a001e1dc45
+      target: staging
+      base: d4723587390f76e279de5e9c28c5e7352cffdf70
+      inputs:
+        - .changeset/retire-legacy-runtime-lock-rows.md
+        - backlog/60553-migrate-legacy-path-scope-locks-and-fence-old-binaries.md
+        - backlog/records/record-wi60553-c3-final-387e342.md
+        - lib/runtime/sqlite-store.ts
+        - tests/helpers/work-graph-uac-fixture.ts
+        - tests/runtime-sqlite-store.test.ts
+      outputs:
+        - backlog/60553-migrate-legacy-path-scope-locks-and-fence-old-binaries.md
+      digest: 0daa2e80e464d77dbc41c1fa5bfc3a9e3c7cd58350d1650b2edf8ec0e8e3c602
+completed_date: '2026-12-09'
 ---
 
 ## Goal
