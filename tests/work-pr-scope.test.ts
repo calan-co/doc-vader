@@ -200,23 +200,18 @@ function project(pr?: string, fault = '', publishedInput?: string, withoutPathLo
     try {
       const created_at = '2020-01-01T00:00:00.000Z';
       store.insertClaim({schema_version:'runtime-entity/v1',claim_token:'fixture',target_type:'task',target_id:'wi-123',holder:'interrupted',created_at,expires_at:'2020-01-02T00:00:00.000Z'});
-      store.insertScopeLock({schema_version:'runtime-entity/v1',claim_token:'fixture',scope_ref:'wi:123',lock_mode:'execute',policy_name:'ExecuteLockPolicy',acquired_at:created_at,updated_at:created_at,lifecycle_state:'active'});
       store.insertExecutionLogEntry({schema_version:'runtime-entity/v1',claim_token:'fixture',target_type:'task',target_id:'wi-123',state:'halted',reason:'blocked',created_at:new Date().toISOString(),detail:{code:'x-fixture-halted'}});
     } finally { store.close(); }
     return {root,git,run,token:'fixture'};
   }
   const claim = run('work','claim','wi-123','--json'); expect(claim.status,claim.stderr).toBe(0);
   const token = JSON.parse(claim.stdout).claimToken;
-  if (!withoutPathLocks) {
-    const locks = run('lock','create','--claim',token,wi,record,...(fault === 'local-wi' ? ['feature.txt'] : []),...(collision ? ['backlog/001-other.md'] : []),'--json'); expect(locks.status,locks.stderr).toBe(0);
-  }
   return {root,git,run,token};
 }
 it.each(['staging','ready'])('recovers using only published staging inputs and the mandatory inherited WI: %s', {timeout:30_000}, mode => {
   const {run}=project('https://github.com/example/repo/pull/91',`recover-${mode}`);
   const args=['work','recover','wi-123','--branch','feature/123','--json'];
   const dry=run(...args,'--dry-run'); expect(dry.status,dry.stderr).toBe(0);
-  expect(JSON.parse(dry.stdout).plannedInitialLockPaths).toEqual([]);
   const real=run(...args); expect(real.status,real.stderr).toBe(0);
   expect(JSON.parse(real.stdout)).toMatchObject({executionLogEntry:{state:'completed'},transition:{frontmatter:{status:'ready'}}});
 });
@@ -532,7 +527,6 @@ it.each(['ordinary input.txt','bad\\name','bad\tname','bad\uFFFDname'])('applies
   const {root,git,run,token}=project(pr,'lint-complete',input);
   const head=git('rev-parse','HEAD'), base=git('rev-parse','staging'), file=path.join(root,wi), raw=readFileSync(file,'utf8');
   git('update-ref','refs/remotes/origin/feature/123',head); git('update-ref','refs/remotes/origin/staging',base);
-  if (valid) expect(run('lock','create','--claim',token,input,'--json').status).toBe(0);
   const write=run('work','set','wi-123','--status','completed','--reason','completed','--claim',token);
   expect(write.status,write.stderr).toBe(valid ? 0 : 1);
   if (!valid) expect(JSON.parse(write.stderr).error.message).toBe('Empty or unsupported Git changeset');
