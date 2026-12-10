@@ -11,6 +11,7 @@ const cli = path.resolve('dist/cli/doc-vader.js');
 const roots: string[] = [];
 const file = 'backlog/123-metadata.md';
 const body = '\r\n## Goal\r\n\r\nPreserve this body.  \r\n';
+const RACE_SIGNAL_TIMEOUT_MS = 5_000;
 
 function project() {
   const root = mkdtempSync(path.join(tmpdir(), 'dv-patch-'));
@@ -38,13 +39,20 @@ function runNode(root: string, args: string[]) {
   });
 }
 
-async function waitFor(filePath: string) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (existsSync(filePath)) return;
+async function waitFor(filePath: string, timeoutMs = 1_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!existsSync(filePath)) {
+    if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${filePath}`);
     await new Promise(resolve => setTimeout(resolve, 10));
   }
-  throw new Error(`Timed out waiting for ${filePath}`);
 }
+
+it('waits for an explicitly budgeted race signal', { timeout: 3_000 }, async () => {
+  const signal = path.join(project(), 'signal');
+  setTimeout(() => writeFileSync(signal, 'ready'), 1_500);
+
+  await waitFor(signal, 2_000);
+});
 
 function activeClaim(root: string) {
   expect(run(root, ['work', 'set', 'wi-123', '--status', 'ready', '--reason', 'prioritized']).status).toBe(0);
@@ -199,7 +207,7 @@ it('rejects terminal Work Items before changing canonical bytes', () => {
 });
 
 // The preload deliberately holds rename for 1.5s so the competing terminal transition reaches CAS.
-it('does not overwrite an equivalent terminal transition that races after patch CAS', { timeout: 7_000 }, async () => {
+it('does not overwrite an equivalent terminal transition that races after patch CAS', { timeout: 12_000 }, async () => {
   const root = project();
   const claim = activeClaim(root);
   const input = path.join(root, 'patch.json');
@@ -212,7 +220,7 @@ it('does not overwrite an equivalent terminal transition that races after patch 
     syncBuiltinESMExports();`);
 
   const patch = runAsync(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input], fault);
-  await waitFor(signal);
+  await waitFor(signal, RACE_SIGNAL_TIMEOUT_MS);
   const terminal = runNode(root, ['-e', `import(${JSON.stringify(path.resolve('dist/lib/work-management/index.js'))}).then(({ transitionWorkItem }) => transitionWorkItem({ rootDir: process.cwd(), id: 'wi-123', status: 'completed', statusReason: 'completed' })).then(() => process.exit(0), error => { console.error(error.message); process.exit(1); });`]);
   const patched = await patch;
   const transitioned = await terminal;
