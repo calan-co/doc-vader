@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, lstat, mkdir, readFile, realpath, rename, rm, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { TaskCommandError } from "../task/errors.js";
@@ -31,10 +31,12 @@ export async function commitCanonicalWorkItem(options: {
   expected: Buffer;
   temp: string;
   beforeRename?: () => Promise<void>;
+  beforeDatabaseOpen?: () => Promise<void>;
   stale: () => Error;
 }): Promise<void> {
   loadSqliteForJsonCommand();
   const databasePath = await secureWorkspace(options.root, options.file);
+  await options.beforeDatabaseOpen?.();
   const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
   // ponytail: per-item transaction; private workspace and cleanup avoid durable lock authority.
   const database = new DatabaseSync(databasePath, { timeout: 5_000 });
@@ -61,6 +63,5 @@ export async function commitCanonicalWorkItem(options: {
     await unlink(`${databasePath}-journal`).catch(() => undefined);
     await unlink(`${databasePath}-shm`).catch(() => undefined);
     await unlink(`${databasePath}-wal`).catch(() => undefined);
-    await rm(workWriteWorkspace(options.root)).catch(() => undefined);
   }
 }

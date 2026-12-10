@@ -101,6 +101,36 @@ it('lets independent Work Item writers proceed concurrently', async () => {
   expect(files.map(target => readFileSync(target, 'utf8'))).toEqual(['after-0', 'after-1']);
 });
 
+it('retains the workspace while another item has passed its safety check', async () => {
+  const root = realpathSync(project());
+  const first = path.join(root, 'backlog/first.md');
+  const second = path.join(root, 'backlog/second.md');
+  writeFileSync(first, 'before');
+  writeFileSync(second, 'before');
+  writeFileSync(`${first}.tmp`, 'after-first');
+  writeFileSync(`${second}.tmp`, 'after-second');
+  let checked!: () => void;
+  let continueFirst!: () => void;
+  const firstChecked = new Promise<void>(resolve => { checked = resolve; });
+  const releaseFirst = new Promise<void>(resolve => { continueFirst = resolve; });
+  const firstWrite = commitCanonicalWorkItem({
+    root, file: first, expected: Buffer.from('before'), temp: `${first}.tmp`,
+    beforeDatabaseOpen: async () => { checked(); await releaseFirst; },
+    stale: () => new Error('stale'),
+  });
+
+  await firstChecked;
+  await commitCanonicalWorkItem({
+    root, file: second, expected: Buffer.from('before'), temp: `${second}.tmp`,
+    stale: () => new Error('stale'),
+  });
+  continueFirst();
+  await firstWrite;
+
+  expect(readFileSync(first, 'utf8')).toBe('after-first');
+  expect(readFileSync(second, 'utf8')).toBe('after-second');
+});
+
 it.each(['/status', '/id', '/transition_receipts', '/completed_date'])('rejects protected path %s without changing canonical bytes', protectedPath => {
   const root = project();
   const claim = activeClaim(root);
