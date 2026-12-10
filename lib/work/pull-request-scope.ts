@@ -238,8 +238,9 @@ export function matchesRecoveryOutput(root: string, scope: RecoveryScope, bytes:
   if (status.length && !status.equals(Buffer.from(` M ${relative}\0`))) return false;
   const file = path.join(realpathSync(root),relative);
   const current = lstatSync(file,{throwIfNoEntry:false});
+  // Atomic writer commits replace the inode; scope safety is the pinned path, mode, and exact bytes.
   return !!current?.isFile() && realpathSync(file) === file && current.dev === before.dev &&
-    current.ino === before.ino && current.mode === before.mode && readFileSync(file).equals(bytes);
+    current.mode === before.mode && readFileSync(file).equals(bytes);
 }
 
 export function pinRecoveryPullRequest(target: ScopeTarget, expected?: RecoveryScope): RecoveryScope {

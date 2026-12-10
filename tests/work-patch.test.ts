@@ -1,0 +1,194 @@
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import matter from 'gray-matter';
+import { afterEach, expect, it } from 'vitest';
+
+const cli = path.resolve('dist/cli/doc-vader.js');
+const roots: string[] = [];
+const file = 'backlog/123-metadata.md';
+const body = '\r\n## Goal\r\n\r\nPreserve this body.  \r\n';
+
+function project() {
+  const root = mkdtempSync(path.join(tmpdir(), 'dv-patch-'));
+  roots.push(root);
+  mkdirSync(path.join(root, 'backlog'));
+  writeFileSync(path.join(root, file), `---\r\nid: wi-123\r\ntype: work-item\r\nsubtype: task\r\ntitle: Example\r\npriority: medium\r\nlifecycle: draft\r\nstatus: draft\r\nstatus_reason: awaiting-approval\r\ntags: [keep, afk]\r\n---\r\n${body}`);
+  return root;
+}
+
+function run(root: string, args: string[], preload?: string) {
+  return spawnSync(process.execPath, [...(preload ? ['--require', preload] : []), cli, ...args], { cwd: root, encoding: 'utf8' });
+}
+
+function runAsync(root: string, args: string[], preload?: string) {
+  return runNode(root, [...(preload ? ['--require', preload] : []), cli, ...args]);
+}
+
+function runNode(root: string, args: string[]) {
+  return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+    const child = spawn(process.execPath, args, { cwd: root });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', data => { stdout += data; });
+    child.stderr.on('data', data => { stderr += data; });
+    child.once('error', reject).once('close', status => resolve({ status, stdout, stderr }));
+  });
+}
+
+async function waitFor(filePath: string) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (existsSync(filePath)) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for ${filePath}`);
+}
+
+function activeClaim(root: string) {
+  expect(run(root, ['work', 'set', 'wi-123', '--status', 'ready', '--reason', 'prioritized']).status).toBe(0);
+  const claim = JSON.parse(run(root, ['work', 'claim', 'wi-123', '--json']).stdout).claimToken;
+  expect(run(root, ['work', 'set', 'wi-123', '--status', 'running', '--reason', 'implementation', '--claim', claim]).status).toBe(0);
+  return claim as string;
+}
+
+afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
+
+it('patches allowlisted metadata with a same-item claim and an opaque receipt', () => {
+  const root = project();
+  const claim = activeClaim(root);
+  const operations = [
+    { op: 'add', path: '/tags/-', value: 'metadata' },
+    { op: 'add', path: '/tags/-', value: 'receipt' },
+    { op: 'add', path: '/links', value: { pull_requests: ['https://example.test/pr/123'], evidence: ['[[record-evidence]]'] } },
+  ];
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify(operations));
+  const before = readFileSync(path.join(root, file), 'utf8');
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
+
+  expect(result.status, result.stderr).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output).toMatchObject({ id: 'wi-123', path: file, outcome: 'verified' });
+  expect(output.metadataReceipt).toMatchObject({ item: 'wi:123', claim_sha256: expect.stringMatching(/^[a-f0-9]{64}$/), paths: ['/tags/-', '/links'] });
+  expect(JSON.stringify(output)).not.toContain(claim);
+  const after = readFileSync(path.join(root, file), 'utf8');
+  expect(after.endsWith(body)).toBe(true);
+  expect(matter(after).data).toMatchObject({ tags: ['keep', 'afk', 'metadata', 'receipt'], links: operations[2].value, metadata_receipts: [output.metadataReceipt] });
+  expect(after).not.toBe(before);
+});
+
+it.each(['/status', '/id', '/transition_receipts', '/completed_date'])('rejects protected path %s without changing canonical bytes', protectedPath => {
+  const root = project();
+  const claim = activeClaim(root);
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify([{ op: 'replace', path: protectedPath, value: 'completed' }]));
+  const before = readFileSync(path.join(root, file));
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
+
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PATCH_PATH_FORBIDDEN');
+  expect(readFileSync(path.join(root, file))).toEqual(before);
+});
+
+it('rejects terminal Work Items before changing canonical bytes', () => {
+  const root = project();
+  const claim = activeClaim(root);
+  const target = path.join(root, file);
+  writeFileSync(target, readFileSync(target, 'utf8').replace('status: running', 'status: closed').replace('status_reason: implementation', 'status_reason: completed'));
+  const before = readFileSync(target);
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify([{ op: 'add', path: '/tags/-', value: 'metadata' }]));
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
+
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PATCH_TERMINAL');
+  expect(readFileSync(target)).toEqual(before);
+});
+
+it('does not overwrite an equivalent terminal transition that races after patch CAS', async () => {
+  const root = project();
+  const claim = activeClaim(root);
+  const input = path.join(root, 'patch.json');
+  const signal = path.join(root, 'rename-started');
+  const fault = path.join(root, 'delay-rename.cjs');
+  writeFileSync(input, JSON.stringify([{ op: 'add', path: '/tags/-', value: 'metadata' }]));
+  writeFileSync(fault, `const fs = require('node:fs/promises'), { syncBuiltinESMExports } = require('node:module');
+    const rename = fs.rename;
+    fs.rename = async (from, to) => { if (String(from).includes('.work-patch-')) { require('node:fs').writeFileSync(${JSON.stringify(signal)}, 'ready'); await new Promise(resolve => setTimeout(resolve, 1500)); } return rename(from, to); };
+    syncBuiltinESMExports();`);
+
+  const patch = runAsync(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input], fault);
+  await waitFor(signal);
+  const terminal = runNode(root, ['-e', `import(${JSON.stringify(path.resolve('dist/lib/work-management/index.js'))}).then(({ transitionWorkItem }) => transitionWorkItem({ rootDir: process.cwd(), id: 'wi-123', status: 'completed', statusReason: 'completed' })).then(() => process.exit(0), error => { console.error(error.message); process.exit(1); });`]);
+  const patched = await patch;
+  const transitioned = await terminal;
+
+  expect(patched.status, patched.stderr).toBe(0);
+  expect(transitioned.status).toBe(1);
+  expect(transitioned.stderr).toContain('Work Item changed before transition commit');
+  expect(matter(readFileSync(path.join(root, file), 'utf8')).data).toMatchObject({ status: 'running', tags: ['keep', 'afk', 'metadata'] });
+});
+
+it('does not let a crash-left path file deny a patch', () => {
+  const root = project();
+  const claim = activeClaim(root);
+  const runtime = path.join(root, '.doc-vader', 'runtime');
+  mkdirSync(runtime, { recursive: true });
+  writeFileSync(path.join(runtime, `.work-item-write-${createHash('sha256').update('wi:123').digest('hex')}.lock`), 'stale');
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify([{ op: 'add', path: '/tags/-', value: 'metadata' }]));
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
+
+  expect(result.status, result.stderr).toBe(0);
+});
+
+it('never exposes an invalid claim token in errors', () => {
+  const root = project();
+  const token = 'raw-claim-token-must-not-leak';
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify([{ op: 'add', path: '/tags/-', value: 'metadata' }]));
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', token, '--operations', input]);
+
+  expect(result.status).toBe(1);
+  expect(result.stderr).not.toContain(token);
+  expect(JSON.parse(result.stderr).error.details.claim_sha256).toMatch(/^[a-f0-9]{64}$/);
+});
+
+it('redacts a claim token from schema failures', () => {
+  const root = project();
+  const claim = activeClaim(root);
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify([{ op: 'add', path: '/links', value: { evidence: { token: claim } } }]));
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
+
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PATCH_SCHEMA_INVALID');
+  expect(result.stderr).not.toContain(claim);
+});
+
+it('reports a verification fault after rename without exposing the claim token', () => {
+  const root = project();
+  const claim = activeClaim(root);
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify([{ op: 'add', path: '/tags/-', value: 'metadata' }]));
+  const fault = path.join(root, 'fault.cjs');
+  writeFileSync(fault, `const fs = require('node:fs/promises'), { syncBuiltinESMExports } = require('node:module');
+    const rename = fs.rename, read = fs.readFile; let committed = false;
+    fs.rename = async (from, to) => { await rename(from, to); committed = true; };
+    fs.readFile = async (target, ...args) => { if (committed && String(target).endsWith('123-metadata.md')) throw Error('verification fault'); return read(target, ...args); };
+    syncBuiltinESMExports();`);
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input], fault);
+
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PATCH_COMMITTED_UNVERIFIED');
+  expect(result.stderr).not.toContain(claim);
+  expect(matter(readFileSync(path.join(root, file), 'utf8')).data.tags).toContain('metadata');
+});

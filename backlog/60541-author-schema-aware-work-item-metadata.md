@@ -5,8 +5,8 @@ title: Author schema-aware Work Item metadata
 type: work-item
 subtype: feature
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 priority: high
 links:
   reference:
@@ -32,27 +32,36 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+summary: Claim-authorized, schema-validated allowlisted metadata patches with no durable lock authority.
+metadata_receipts:
+  - item: wi:60541
+    at: '2026-12-10T09:46:36.720Z'
+    before_sha256: e3efeffba3c3d049be8fb6bc1f0d06863bce753417a890e754384d66914b5a5b
+    claim_sha256: bbd6f02b9b872e177d4d547420bf59da262403a644e9846223117f2831b8f758
+    operations_sha256: 5364633b6c9a00b2cca29f2fbc744ae0e5306ffada018365b5775a04994c76bd
+    paths:
+      - /summary
 ---
 
 ## Goal
 
-Let an authorized Work writer patch typed frontmatter without hand-editing a Work Item or granting transition authority.
+Let an active same-Work-Item claim holder atomically patch allowlisted typed metadata without transition authority or durable lock authority.
 
 ## Tasks
 
-- [ ] Define and test schema-aware add, replace and remove operations for strings, arrays and objects.
+- [ ] Define and test RFC6901 add, replace and remove operations for allowlisted metadata.
 
-- [ ] Commit each validated batch and its metadata receipt atomically under the owning claim and all output locks.
+- [ ] Validate the candidate schema and recheck the active same-Work-Item claim immediately before byte-CAS atomic rename.
 
-- [ ] Document generic CLI examples and test PR association, evidence, dates, tags and protected paths against existing completion consumers.
+- [ ] Emit token-free metadata provenance while preserving the Markdown body and rejecting protected or terminal mutations.
 
 ## Acceptance Criteria
 
-- [ ] One Work command edits links.pull_requests, links.evidence, completed_date, tags and schema-authorized object values; no forge call or dedicated PR command is needed.
+- [ ] `dv work patch` changes only tags, summary, owner, and allowlisted links metadata; workflow state, identity, completion dates, and receipts remain protected.
 
-- [ ] Schema, protected-path, stale-revision, claim and output-lock failures make no canonical change; a verified success preserves body and appends one token-free receipt. A post-commit verification fault is distinguishable.
+- [ ] An ephemeral per-item filesystem operation plus byte-CAS atomic rename rejects stale bytes and an inactive or mismatched claim; it creates no durable lock authority.
 
-- [ ] Patch cannot change workflow state, runtime authority, identity or receipts, impersonate a Record, or bypass pinned PR and evidence validation for completion.
+- [ ] Schema validation failure, protected paths, and pre-commit faults leave canonical bytes unchanged; post-commit verification faults are distinguishable and metadata receipts contain no claim token.
 
 ## Relationships
 

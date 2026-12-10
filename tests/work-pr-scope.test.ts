@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -171,6 +171,8 @@ function project(pr?: string, fault = '', publishedInput?: string, withoutPathLo
         if(fault==='link-symlink') { fs.renameSync(${JSON.stringify(wi)},'.git/original.md'); fs.symlinkSync('../.git/original.md',${JSON.stringify(wi)}); }
       }
     };
+    const rename=fs.promises.rename;
+    fs.promises.rename=async(from,to)=>{ await rename(from,to); if(fault.startsWith('recover-terminal-') && to===require('node:path').resolve(${JSON.stringify(wi)})) await fs.promises.writeFile(to,fs.readFileSync(to)); };
     cp.execFileSync=(bin,args,opts)=>{ if(bin==='gh') {
       if(!args.includes('repos/example/repo/pulls/91')) throw Error('Unexpected provider request');
       calls++; if(${JSON.stringify(fault)}==='fork') meta.head.repo={id:30,full_name:'other/repo'};
@@ -206,7 +208,7 @@ function project(pr?: string, fault = '', publishedInput?: string, withoutPathLo
   }
   const claim = run('work','claim','wi-123','--json'); expect(claim.status,claim.stderr).toBe(0);
   const token = JSON.parse(claim.stdout).claimToken;
-  return {root,git,run,token};
+  return {root,git,run,token,hook};
 }
 it.each(['staging','ready'])('recovers using only published staging inputs and the mandatory inherited WI: %s', {timeout:30_000}, mode => {
   const {run}=project('https://github.com/example/repo/pull/91',`recover-${mode}`);
@@ -655,6 +657,23 @@ it.each(['terminal','execution'])('selects the %s rule using source and proposed
     } else expect(readFileSync(path.join(root,wi),'utf8')).toContain('status: completed');
   }
 });
+it('does not let metadata patch clobber a pinned C4 completion', {timeout:30_000}, async () => {
+  const {root,run,token,hook}=project('https://github.com/example/repo/pull/91','complete');
+  const operations=path.join(root,'patch.json'), signal=path.join(root,'patch-rename'), delay=path.join(root,'delay.cjs');
+  writeFileSync(operations,JSON.stringify([{op:'add',path:'/tags/-',value:'metadata'}]));
+  writeFileSync(delay,`const fs=require('node:fs/promises'),{syncBuiltinESMExports}=require('node:module'),rename=fs.rename;fs.rename=async(from,to)=>{if(String(from).includes('.work-patch-')){require('node:fs').writeFileSync(${JSON.stringify(signal)},'ready');await new Promise(resolve=>setTimeout(resolve,3000));}return rename(from,to)};syncBuiltinESMExports();`);
+  const patch = new Promise<{status:number|null;stderr:string}>((resolve,reject)=>{const child=spawn(process.execPath,['--no-warnings','--require',hook,'--require',delay,cli,'work','patch','wi-123','--claim',token,'--operations',operations],{cwd:root});let stderr='';child.stderr.on('data',data=>stderr+=data);child.once('error',reject).once('close',status=>resolve({status,stderr}));});
+  for(let attempt=0;!existsSync(signal)&&attempt<100;attempt++) await new Promise(resolve=>setTimeout(resolve,10));
+  const completed=run('work','complete','wi-123','--claim',token,'--evidence','record:ci','--json');
+  const patched=await patch;
+
+  expect(patched.status,patched.stderr).toBe(0);
+  expect(completed.status).toBe(1);
+  expect(readFileSync(path.join(root,wi),'utf8')).toContain('status: ready');
+  expect(readFileSync(path.join(root,wi),'utf8')).toContain('metadata');
+  expect(readFileSync(path.join(root,wi),'utf8')).not.toContain('status: completed');
+});
+
 it('work complete validates the same pinned scope, including on dry run', {timeout:30_000}, () => {
   const {root,git,run,token}=project('https://github.com/example/repo/pull/91','complete');
   const args = ['work','complete','wi-123','--claim',token,'--evidence','record:ci','--actual','3','--completed-date','2026-10-24','--json'];

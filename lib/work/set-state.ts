@@ -1,9 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, existsSync } from 'node:fs';
-import { access, lstat, mkdir, open, readFile, realpath, rename, unlink } from 'node:fs/promises';
+import { access, lstat, mkdir, open, readFile, realpath, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import yaml from 'js-yaml';
-import { loadSqliteForJsonCommand } from '../runtime/sqlite-json.js';
 import { transitionTask } from '../task/transition.js';
 import { TaskCommandError } from '../task/errors.js';
 import { loadSchemas } from '../work-management/frontmatter-lint.js';
@@ -13,6 +12,7 @@ import { resolveCanonicalItem } from './canonical-item.js';
 import { parseDocumentFrontmatter, projectedDocumentIdentity } from './projection.js';
 import { type PullRequestScope, verifyPullRequestScope } from './pull-request-scope.js';
 import { canonicalizeWorkItemScopeRef } from './scope-ref.js';
+import { commitCanonicalWorkItem } from './atomic-write.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const schema = 'schemas/work-management/frontmatter/work-item.json';
@@ -28,15 +28,9 @@ export async function setWorkState(root: string, workId: string, opts: { status:
     await mkdir(runtime).catch(error => { if (error.code !== 'EEXIST') throw error; });
     if (await realpath(runtime) !== runtime) throw new Error(`Unexpected runtime symlink: ${name}`);
   }
-  const lock = path.join(runtime, `.work-set-${digest(id)}.lock`);
-  const lease = await open(lock, 'wx', 0o600).catch(error => {
-    if (error.code === 'EEXIST') throw new TaskCommandError('WORK_SET_BUSY', 'Another writer owns the Work Item lock.', { id });
-    throw error;
-  });
   let committed = false;
   let relative: string | undefined;
   try {
-    try {
       const file = await resolveCanonicalItem(root, id);
       relative = path.relative(root, file).split(path.sep).join('/');
       const bytes = await readFile(file);
@@ -88,10 +82,14 @@ export async function setWorkState(root: string, workId: string, opts: { status:
       const handle = await open(temp, 'wx', (await lstat(file)).mode & 0o777);
       try {
         try { await handle.writeFile(serialized); await handle.sync(); } finally { await handle.close(); }
-        if (await realpath(file) !== file || !(await readFile(file)).equals(bytes)) throw new Error('Work Item changed before commit');
-        if (scope) verifyPullRequestScope({root,taskId:data.id,workItem:file}, scope);
-        authorize();
-        await rename(temp, file);
+        await commitCanonicalWorkItem({
+          root, file, expected: bytes, temp,
+          beforeRename: async () => {
+            if (scope) verifyPullRequestScope({root,taskId:data.id,workItem:file}, scope);
+            authorize();
+          },
+          stale: () => new TaskCommandError('WORK_SET_STALE', 'Work Item changed before commit.', { id }),
+        });
         committed = true;
       } finally { if (!committed) await unlink(temp); }
       if (process.platform !== 'win32') {
@@ -100,9 +98,6 @@ export async function setWorkState(root: string, workId: string, opts: { status:
       }
       if (!(await readFile(file)).equals(Buffer.from(serialized))) throw new Error('Canonical bytes differ after rename');
       return { id: data.id, path: relative, outcome: 'verified', receipt };
-    } finally {
-      try { await lease.close(); } finally { await unlink(lock); }
-    }
   } catch (error) {
     if (committed) throw new TaskCommandError('WORK_SET_COMMITTED_UNVERIFIED', 'Rename committed; inspect the canonical item before retrying.', { id, path: relative, committed: true, cause: String(error) });
     throw error;
