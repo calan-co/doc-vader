@@ -2,6 +2,7 @@
 $schema: schemas/work-management/frontmatter/work-item.json
 id: wi-60541
 title: Author schema-aware Work Item metadata
+summary: Claim-authorized, schema-validated allowlisted metadata patches with no durable lock authority.
 type: work-item
 subtype: feature
 lifecycle: active
@@ -14,6 +15,7 @@ links:
     - '[[60539-set-canonical-work-item-state]]'
   evidence:
     - '[[record-20261205-054836-60541]]'
+    - '[[record-wi-60541-validation-d067c2e]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/170
 tags:
@@ -34,7 +36,6 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
-summary: Claim-authorized, schema-validated allowlisted metadata patches with no durable lock authority.
 metadata_receipts:
   - item: wi:60541
     at: '2026-12-10T09:46:36.720Z'
@@ -58,19 +59,19 @@ Let an active same-Work-Item claim holder atomically patch allowlisted typed met
 
 ## Tasks
 
-- [ ] Define and test RFC6901 add, replace and remove operations for allowlisted metadata.
+- [x] Define and test RFC6901 add, replace and remove operations for allowlisted metadata.
 
-- [ ] Validate the candidate schema and recheck the active same-Work-Item claim immediately before byte-CAS atomic rename.
+- [x] Validate the candidate schema and recheck the active same-Work-Item claim immediately before byte-CAS atomic rename.
 
-- [ ] Emit token-free metadata provenance while preserving the Markdown body and rejecting protected or terminal mutations.
+- [x] Emit token-free metadata provenance while preserving the Markdown body and rejecting protected or terminal mutations.
 
 ## Acceptance Criteria
 
-- [ ] `dv work patch` changes only tags, summary, owner, and allowlisted links metadata; workflow state, identity, completion dates, and receipts remain protected.
+- [x] `dv work patch` changes only tags, summary, owner, and allowlisted links metadata; workflow state, identity, completion dates, and receipts remain protected.
 
-- [ ] An ephemeral per-item filesystem operation plus byte-CAS atomic rename rejects stale bytes and an inactive or mismatched claim; it creates no durable lock authority.
+- [x] An ephemeral per-item filesystem operation plus byte-CAS atomic rename rejects stale bytes and an inactive or mismatched claim; it creates no durable lock authority.
 
-- [ ] Schema validation failure, protected paths, and pre-commit faults leave canonical bytes unchanged; post-commit verification faults are distinguishable and metadata receipts contain no claim token.
+- [x] Schema validation failure, protected paths, and pre-commit faults leave canonical bytes unchanged; post-commit verification faults are distinguishable and metadata receipts contain no claim token.
 
 ## Relationships
 
