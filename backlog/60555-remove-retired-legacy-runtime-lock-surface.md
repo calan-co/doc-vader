@@ -11,6 +11,8 @@ priority: high
 links:
   evidence:
     - '[[record-20261209-203258-60555]]'
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/168
 tags:
   - afk
   - work-management

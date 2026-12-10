@@ -21,7 +21,7 @@ function project(pr?: string, fault = '', publishedInput?: string, withoutPathLo
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
   // Substitute only provider metadata and the Git transport. Local Git reads real commits.
   const hook = path.join(root,'.git','transport.cjs');
-  const run = (...args: string[]) => spawnSync(process.execPath, ['--require',hook,cli, ...args], { cwd: root, encoding: 'utf8', input: JSON.stringify(payload) });
+  const run = (...args: string[]) => spawnSync(process.execPath, ['--no-warnings','--require',hook,cli, ...args], { cwd: root, encoding: 'utf8', input: JSON.stringify(payload) });
   git('init','-b','staging'); git('config','user.name','Fixture'); git('config','user.email','fixture@example.org');
   const subjects = fault === 'notes-complete' ? '## Subject References\n\n- wi-other\n\n## Notes\n\n- wi-123' :
     fault === 'example-complete' ? '## Subject References\n\n```text\n- wi-123\n```' : '## Subject References\n\n- wi-123';

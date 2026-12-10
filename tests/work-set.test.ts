@@ -22,7 +22,7 @@ function project() {
 }
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
 function run(root: string, args: string[], preload?: string) {
-  return spawnSync(process.execPath, [...(preload ? ['--require', preload] : []), cli, ...args], { cwd: root, encoding: 'utf8' });
+  return spawnSync(process.execPath, ['--no-warnings', ...(preload ? ['--require', preload] : []), cli, ...args], { cwd: root, encoding: 'utf8' });
 }
 const admit = ['work', 'set', 'wi-123', '--status', 'ready', '--reason', 'prioritized'];
 it('admits the canonical draft and commits its receipt in the same document', () => {
