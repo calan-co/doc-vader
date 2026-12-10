@@ -13,6 +13,8 @@ links:
     - '[[60539-set-canonical-work-item-state]]'
   evidence:
     - '[[record-20261204-044321-60540]]'
+  pull_requests:
+    - 'https://github.com/calan-co/doc-vader/pull/169'
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
