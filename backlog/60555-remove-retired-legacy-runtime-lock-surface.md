@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-10'
 links:
   evidence:
     - '[[record-wi60555-c4-final-a0c9450]]'
@@ -99,7 +100,6 @@ transition_receipts:
       outputs:
         - backlog/60555-remove-retired-legacy-runtime-lock-surface.md
       digest: e05ab7242695ff5dc126804c5255123fbeadec33fbc35728701a3894d4fd96bd
-completed_date: '2026-12-10'
 ---
 
 ## Goal
