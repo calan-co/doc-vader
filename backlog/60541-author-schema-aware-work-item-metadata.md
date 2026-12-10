@@ -6,8 +6,8 @@ summary: Claim-authorized, schema-validated allowlisted metadata patches with no
 type: work-item
 subtype: feature
 lifecycle: active
-status: running
-status_reason: implementation
+status: completed
+status_reason: completed
 priority: high
 links:
   reference:
@@ -107,6 +107,49 @@ transition_receipts:
       status: running
       status_reason: reverting-for-pr-workflow
     claim_sha256: bbd6f02b9b872e177d4d547420bf59da262403a644e9846223117f2831b8f758
+  - item: wi:60541
+    at: '2026-12-10T14:12:41.904Z'
+    before_sha256: 899c84f320cee048730bea370682dfd8090ab04715a74cd3290ad9173c1f67c9
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 31431a93aad6d8d8530b6ae5dbfc2b8106ae4b1f050d31b1fded1012fa801c8b
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/170
+      prId: 5753893326
+      repoId: 1095948626
+      source: pilot-readiness/wi60541-no-lock-recreation
+      head: b724ad34b7ecb28b60304762eacf419c0d420d7f
+      target: staging
+      base: 8f8579bccc89b0dcef2f785f50f7a2f7a8074433
+      inputs:
+        - .changeset/work-patch-metadata.md
+        - backlog/60541-author-schema-aware-work-item-metadata.md
+        - backlog/audit/auditing-backlog-report.json
+        - backlog/records/record-wi-60541-validation-0293f6c.md
+        - backlog/records/record-wi-60541-validation-3549afb.md
+        - backlog/records/record-wi-60541-validation-d067c2e.md
+        - cli/doc-vader.ts
+        - lib/task/transition.ts
+        - lib/work-management/index.ts
+        - lib/work/atomic-write.ts
+        - lib/work/command-inventory.ts
+        - lib/work/patch-metadata.ts
+        - lib/work/pull-request-scope.ts
+        - lib/work/set-state.ts
+        - schemas/work-management/contracts/work-item-structure.json
+        - tests/work-patch.test.ts
+        - tests/work-pr-scope.test.ts
+      outputs:
+        - backlog/60541-author-schema-aware-work-item-metadata.md
+      digest: 87a58260f575fe690e0795c280227298c4291dd21492b5f2025e58a3607d3e0c
 metadata_receipts:
   - item: wi:60541
     at: '2026-12-10T09:46:36.720Z'
@@ -129,6 +172,7 @@ metadata_receipts:
     operations_sha256: 31065f58e87ec19873c602a4c76e7706f547bfba8668e5b455ea41439b4de374
     paths:
       - /links/evidence/0
+completed_date: '2026-12-10'
 ---
 
 ## Goal
