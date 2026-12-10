@@ -360,6 +360,20 @@ describe("auditBacklog", () => {
     ).rejects.toThrow("Invalid backlog validation profile");
   });
 
+  it.each(["backlogValidation", "backlog_validation"])(
+    "rejects a null %s profile envelope",
+    async (key) => {
+      const root = await mkTmpDir("doc-vader-backlog-null-profile-envelope-");
+      cleanupDirs.push(root);
+      const profilePath = path.join(root, "profile.json");
+      await writeFile(profilePath, JSON.stringify({ [key]: null }));
+
+      await expect(
+        auditBacklog({ rootDir: root, backlogDir: path.join(root, "backlog"), profile: profilePath }),
+      ).rejects.toThrow("Invalid backlog validation profile");
+    },
+  );
+
   it.each(["\"invalid\"", "[]"])("rejects a non-object top-level profile: %s", async (contents) => {
     const root = await mkTmpDir("doc-vader-backlog-invalid-top-level-profile-");
     cleanupDirs.push(root);

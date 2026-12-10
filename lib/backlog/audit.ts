@@ -482,11 +482,18 @@ async function resolveProfile(
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       throw new Error("Invalid backlog validation profile: profile must be an object");
     }
-    const configured = raw.backlogValidation ?? raw.backlog_validation;
-    if (
-      configured !== undefined &&
-      (!configured || typeof configured !== "object" || Array.isArray(configured))
-    ) {
+    const hasBacklogValidation = Object.hasOwn(raw, "backlogValidation");
+    const hasLegacyBacklogValidation = Object.hasOwn(raw, "backlog_validation");
+    const configured = hasBacklogValidation
+      ? raw.backlogValidation
+      : hasLegacyBacklogValidation
+        ? raw.backlog_validation
+        : undefined;
+    const envelopes = [
+      ...(hasBacklogValidation ? [raw.backlogValidation] : []),
+      ...(hasLegacyBacklogValidation ? [raw.backlog_validation] : []),
+    ];
+    if (envelopes.some((value) => !value || typeof value !== "object" || Array.isArray(value))) {
       throw new Error("Invalid backlog validation profile: backlogValidation must be an object");
     }
     const profileObj = (configured as Record<string, unknown> | undefined) ?? raw;
