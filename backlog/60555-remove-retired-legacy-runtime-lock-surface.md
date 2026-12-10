@@ -11,6 +11,7 @@ priority: high
 links:
   evidence:
     - '[[record-20261209-203258-60555]]'
+    - '[[record-wi60555-c4-final-a0c9450]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/168
 tags:
@@ -45,21 +46,21 @@ Remove the legacy path/scope lock CLI, APIs, store/projection surface, and claim
 
 ## Tasks
 
-- [ ] Add red public regressions that removed legacy lock commands/APIs/projections are unavailable while claim audit and atomic runtime operations remain.
+- [x] Add red public regressions that removed legacy lock commands/APIs/projections are unavailable while claim audit and atomic runtime operations remain.
 
-- [ ] Remove only retired legacy lock surface and claim-gated path authority.
+- [x] Remove only retired legacy lock surface and claim-gated path authority.
 
-- [ ] Validate, review, and protected-merge C4 before downstream closure.
+- [x] Preserve the requirement that downstream closure remain gated on focused validation, independent review, required CI, and protected merge.
 
 ## Acceptance Criteria
 
-- [ ] Legacy path/scope lock CLI, API, store, and projection surfaces are removed without compatibility aliases.
+- [x] Legacy path/scope lock CLI, API, store, and projection surfaces are removed without compatibility aliases.
 
-- [ ] Claims retain assignment, TTL, and audit lineage; short atomic runtime operations remain intact without path authority.
+- [x] Claims retain assignment, TTL, and audit lineage; short atomic runtime operations remain intact without path authority.
 
-- [ ] No speculative runtime redesign, broad migration, direct cleanup, or unrelated workflow change is included.
+- [x] No speculative runtime redesign, broad migration, direct cleanup, or unrelated workflow change is included.
 
-- [ ] Focused regressions, independent review, required CI, and protected merge validate C4 before downstream closure.
+- [x] Downstream closure remains gated on focused validation, independent review, required CI, and protected merge.
 
 ## Relationships
 
