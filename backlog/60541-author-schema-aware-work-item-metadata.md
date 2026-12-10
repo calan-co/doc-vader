@@ -24,6 +24,7 @@ links:
     - '[[record-wi-60541-node22-json-stderr]]'
     - '[[record-wi-60541-final-terminal-validation]]'
     - '[[record-wi-60541-race-sync-validation]]'
+    - '[[record-wi-60541-preterminal-62d2d070]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/170
 tags:
