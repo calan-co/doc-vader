@@ -6,8 +6,8 @@ summary: Claim-authorized, schema-validated allowlisted metadata patches with no
 type: work-item
 subtype: feature
 lifecycle: active
-status: completed
-status_reason: completed
+status: running
+status_reason: reverting-for-pr-workflow
 priority: high
 links:
   reference:
@@ -409,6 +409,20 @@ transition_receipts:
       outputs:
         - backlog/60541-author-schema-aware-work-item-metadata.md
       digest: 0fb4053c4a86100160cc515feefd4883650094c117e0630358ec87eee4630936
+  - item: wi:60541
+    at: '2026-12-10T21:12:19.325Z'
+    before_sha256: a92d7faa78539a392a1148ea63fea99013694b8efa4191d03457e33450814aa6
+    category: execution
+    rule: rollback-completed-to-running-for-pr-workflow
+    from:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    to:
+      lifecycle: active
+      status: running
+      status_reason: reverting-for-pr-workflow
+    claim_sha256: e3034da660e01154eddc60b0682ac5387aac645b621e352d61fa8c1fb8942ccf
 metadata_receipts:
   - item: wi:60541
     at: '2026-12-10T09:46:36.720Z'
