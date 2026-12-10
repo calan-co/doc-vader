@@ -9,6 +9,7 @@ lifecycle: active
 status: running
 status_reason: reverting-for-pr-workflow
 priority: high
+completed_date: '2026-12-10'
 links:
   reference:
     - '[[work-package-store-contract]]'
@@ -22,6 +23,7 @@ links:
     - '[[record-wi-60541-validation-b2996f5]]'
     - '[[record-wi-60541-node22-json-stderr]]'
     - '[[record-wi-60541-final-terminal-validation]]'
+    - '[[record-wi-60541-race-sync-validation]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/170
 tags:
@@ -445,7 +447,6 @@ metadata_receipts:
     operations_sha256: 31065f58e87ec19873c602a4c76e7706f547bfba8668e5b455ea41439b4de374
     paths:
       - /links/evidence/0
-completed_date: '2026-12-10'
 ---
 
 ## Goal
