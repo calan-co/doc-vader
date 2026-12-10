@@ -14,6 +14,8 @@ links:
     - '[[60539-set-canonical-work-item-state]]'
   evidence:
     - '[[record-20261205-054836-60541]]'
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/170
 tags:
   - work-management
   - afk
@@ -41,6 +43,13 @@ metadata_receipts:
     operations_sha256: 5364633b6c9a00b2cca29f2fbc744ae0e5306ffada018365b5775a04994c76bd
     paths:
       - /summary
+  - item: wi:60541
+    at: '2026-12-10T12:07:04.967Z'
+    before_sha256: c04fd11ab1edb26bc4a7eaf49d4f238a2480156a1f6054f88cb748659f60bac3
+    claim_sha256: bbd6f02b9b872e177d4d547420bf59da262403a644e9846223117f2831b8f758
+    operations_sha256: 715bee070c9cc467836faaa63a964257ff69bd1f8e8fe0fb168df741fb8ea312
+    paths:
+      - /links/pull_requests
 ---
 
 ## Goal
