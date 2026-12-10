@@ -1,17 +1,20 @@
 ---
-type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
-$content_schema: schemas/work-management/content/work-item.json
+id: wi-60555
+title: Remove retired legacy runtime lock surface
+type: work-item
+subtype: task
 lifecycle: active
 status: ready
 status_reason: prioritized
-id: wi-60555
-title: Remove retired legacy runtime lock surface
-subtype: task
 priority: high
+links:
+  evidence:
+    - '[[record-20261209-203258-60555]]'
 tags:
   - afk
   - work-management
+$content_schema: schemas/work-management/content/work-item.json
 transition_receipts:
   - item: wi:60555
     at: '2026-12-09T19:56:38.505Z'
