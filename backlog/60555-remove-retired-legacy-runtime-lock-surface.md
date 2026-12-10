@@ -10,7 +10,6 @@ status_reason: implementation
 priority: high
 links:
   evidence:
-    - '[[record-20261209-203258-60555]]'
     - '[[record-wi60555-c4-final-a0c9450]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/168
