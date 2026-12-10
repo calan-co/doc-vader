@@ -198,7 +198,8 @@ it('rejects terminal Work Items before changing canonical bytes', () => {
   expect(readFileSync(target)).toEqual(before);
 });
 
-it('does not overwrite an equivalent terminal transition that races after patch CAS', async () => {
+// The preload deliberately holds rename for 1.5s so the competing terminal transition reaches CAS.
+it('does not overwrite an equivalent terminal transition that races after patch CAS', { timeout: 7_000 }, async () => {
   const root = project();
   const claim = activeClaim(root);
   const input = path.join(root, 'patch.json');
@@ -284,7 +285,7 @@ it('redacts a claim token from schema failures', () => {
   expect(result.stderr).not.toContain(claim);
 });
 
-it('reports a verification fault after rename without exposing the claim token', () => {
+it('keeps atomic-write failure stderr parseable JSON without exposing the claim token', () => {
   const root = project();
   const claim = activeClaim(root);
   const input = path.join(root, 'patch.json');
@@ -299,7 +300,9 @@ it('reports a verification fault after rename without exposing the claim token',
   const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input], fault);
 
   expect(result.status).toBe(1);
-  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PATCH_COMMITTED_UNVERIFIED');
+  let error!: { error: { code: string } };
+  expect(() => { error = JSON.parse(result.stderr); }).not.toThrow();
+  expect(error.error.code).toBe('WORK_PATCH_COMMITTED_UNVERIFIED');
   expect(result.stderr).not.toContain(claim);
   expect(matter(readFileSync(path.join(root, file), 'utf8')).data.tags).toContain('metadata');
 });

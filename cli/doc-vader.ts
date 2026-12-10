@@ -2350,6 +2350,7 @@ program.hook('preSubcommand', (parent, selected) => {
   .requiredOption("--operations <path>", "JSON file containing RFC6901 add, replace, or remove operations")
   .action(async (id, opts) => {
     try {
+      loadSqliteForJsonCommand();
       const operations = JSON.parse(await fs.readFile(opts.operations, "utf8"));
       printTaskJson(await patchWorkMetadata(resolveGitRoot(), id, { claim: opts.claim, operations }));
     } catch (error) {
