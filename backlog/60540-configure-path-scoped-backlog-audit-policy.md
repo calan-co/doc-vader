@@ -33,6 +33,20 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60540
+    at: '2026-12-10T11:10:39.731Z'
+    before_sha256: bbae3758fb049e2f07e17f155c82c9fb50f038fb6fdf5129a7e6521169ef20d8
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: recoverable
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: 5984e3cfc475017ca2cbd9e288e30fff65095a8bc0cd5c4d4068bd1953d6fff7
 ---
 
 ## Goal
