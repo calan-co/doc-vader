@@ -19,6 +19,7 @@ links:
     - '[[record-wi-60541-validation-0293f6c]]'
     - '[[record-wi-60541-validation-16e3763]]'
     - '[[record-wi-60541-validation-c1acba0]]'
+    - '[[record-wi-60541-validation-b2996f5]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/170
 tags:
