@@ -36,11 +36,9 @@ function parsePointer(pointer: string): string[] {
 function assertAllowedPath(operation: Operation, segments: string[]): void {
   const [first, second] = segments;
   const allowed = (segments.length === 1 && ["summary", "owner", "tags"].includes(first)) ||
-    (first === "links" && segments.length === 1 && operation.op !== "remove") ||
     (first === "tags" && segments.length === 2) ||
-    (first === "links" && second !== undefined && allowedLinkKeys.has(second));
-  if (!allowed || first === "links" && segments.length === 1 && operation.value !== undefined &&
-    (typeof operation.value !== "object" || operation.value === null || Array.isArray(operation.value) || Object.keys(operation.value).some(key => !allowedLinkKeys.has(key)))) {
+    (first === "links" && segments.length === 2 && second !== undefined && allowedLinkKeys.has(second));
+  if (!allowed) {
     throw new TaskCommandError("WORK_PATCH_PATH_FORBIDDEN", "Patch path is not metadata-authorized.", { path: operation.path });
   }
 }

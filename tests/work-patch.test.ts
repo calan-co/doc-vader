@@ -58,10 +58,15 @@ afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, 
 it('patches allowlisted metadata with a same-item claim and an opaque receipt', () => {
   const root = project();
   const claim = activeClaim(root);
+  const target = path.join(root, file);
+  const document = matter(readFileSync(target, 'utf8'));
+  document.data.links = { evidence: ['[[record-original]]'] };
+  writeFileSync(target, matter.stringify(document.content, document.data));
   const operations = [
     { op: 'add', path: '/tags/-', value: 'metadata' },
     { op: 'add', path: '/tags/-', value: 'receipt' },
-    { op: 'add', path: '/links', value: { pull_requests: ['https://example.test/pr/123'], evidence: ['[[record-evidence]]'] } },
+    { op: 'replace', path: '/links/evidence', value: ['[[record-evidence]]'] },
+    { op: 'add', path: '/links/pull_requests', value: ['https://example.test/pr/123'] },
   ];
   const input = path.join(root, 'patch.json');
   writeFileSync(input, JSON.stringify(operations));
@@ -72,11 +77,11 @@ it('patches allowlisted metadata with a same-item claim and an opaque receipt', 
   expect(result.status, result.stderr).toBe(0);
   const output = JSON.parse(result.stdout);
   expect(output).toMatchObject({ id: 'wi-123', path: file, outcome: 'verified' });
-  expect(output.metadataReceipt).toMatchObject({ item: 'wi:123', claim_sha256: expect.stringMatching(/^[a-f0-9]{64}$/), paths: ['/tags/-', '/links'] });
+  expect(output.metadataReceipt).toMatchObject({ item: 'wi:123', claim_sha256: expect.stringMatching(/^[a-f0-9]{64}$/), paths: ['/tags/-', '/links/evidence', '/links/pull_requests'] });
   expect(JSON.stringify(output)).not.toContain(claim);
   const after = readFileSync(path.join(root, file), 'utf8');
   expect(after.endsWith(body)).toBe(true);
-  expect(matter(after).data).toMatchObject({ tags: ['keep', 'afk', 'metadata', 'receipt'], links: operations[2].value, metadata_receipts: [output.metadataReceipt] });
+  expect(matter(after).data).toMatchObject({ tags: ['keep', 'afk', 'metadata', 'receipt'], links: { evidence: ['[[record-evidence]]'], pull_requests: ['https://example.test/pr/123'] }, metadata_receipts: [output.metadataReceipt] });
   expect(after).not.toBe(before);
   const canonicalRoot = realpathSync(root);
   expect(existsSync(workWriteDatabase(canonicalRoot, path.join(canonicalRoot, file)))).toBe(false);
@@ -152,6 +157,22 @@ it.each(['/links', '/links/depends_on'])('rejects removal of non-allowlisted lin
   writeFileSync(target, readFileSync(target, 'utf8').replace('tags: [keep, afk]', "tags: [keep, afk]\r\nlinks:\r\n  depends_on: ['[[wi-999]]']"));
   const input = path.join(root, 'patch.json');
   writeFileSync(input, JSON.stringify([{ op: 'remove', path: patchPath }]));
+  const before = readFileSync(target);
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
+
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PATCH_PATH_FORBIDDEN');
+  expect(readFileSync(target)).toEqual(before);
+});
+
+it('rejects whole links replacement that would omit depends_on', () => {
+  const root = project();
+  const claim = activeClaim(root);
+  const target = path.join(root, file);
+  writeFileSync(target, readFileSync(target, 'utf8').replace('tags: [keep, afk]', "tags: [keep, afk]\r\nlinks:\r\n  evidence: []\r\n  depends_on: ['[[wi-999]]']"));
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify([{ op: 'replace', path: '/links', value: { evidence: ['[[record-evidence]]'] } }]));
   const before = readFileSync(target);
 
   const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
@@ -249,8 +270,12 @@ it('never exposes an invalid claim token in errors', () => {
 it('redacts a claim token from schema failures', () => {
   const root = project();
   const claim = activeClaim(root);
+  const target = path.join(root, file);
+  const document = matter(readFileSync(target, 'utf8'));
+  document.data.links = { evidence: ['[[record-original]]'] };
+  writeFileSync(target, matter.stringify(document.content, document.data));
   const input = path.join(root, 'patch.json');
-  writeFileSync(input, JSON.stringify([{ op: 'add', path: '/links', value: { evidence: { token: claim } } }]));
+  writeFileSync(input, JSON.stringify([{ op: 'replace', path: '/links/evidence', value: { token: claim } }]));
 
   const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
 
