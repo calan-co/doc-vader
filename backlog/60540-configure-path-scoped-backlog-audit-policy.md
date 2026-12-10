@@ -14,6 +14,7 @@ links:
   evidence:
     - '[[record-20261204-044321-60540]]'
     - '[[record-wi-60540-integrated-validation]]'
+    - '[[record-wi-60540-terminal-validation]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/169
 tags:
@@ -55,19 +56,19 @@ Let repositories configure how backlog validation treats independent roots and a
 
 ## Tasks
 
-- [ ] Define path rules in the backlog validation profile, including how paths are resolved and which rule wins when two match.
+- [x] Define path rules in the backlog validation profile, including how paths are resolved and which rule wins when two match.
 
-- [ ] Apply the selected rule to audit findings and exit status while keeping archived targets available for link resolution.
+- [x] Apply the selected rule to audit findings and exit status while keeping archived targets available for link resolution.
 
-- [ ] Document the default and a stricter path rule; test both against the same backlog fixture.
+- [x] Document the default and a stricter path rule; test both against the same backlog fixture.
 
 ## Acceptance Criteria
 
-- [ ] Without a path override, an active item with no inbound links does not fail the warning gate, and a link to an archived item still resolves without auditing its contents.
+- [x] Without a path override, an active item with no inbound links does not fail the warning gate, and a link to an archived item still resolves without auditing its contents.
 
-- [ ] A stricter rule reports a violation in the matching directory and fails at the configured threshold; the same condition in an unmatched sibling retains its default result.
+- [x] A stricter rule reports a violation in the matching directory and fails at the configured threshold; the same condition in an unmatched sibling retains its default result.
 
-- [ ] An invalid rule produces a configuration error rather than silently weakening the gate.
+- [x] An invalid rule produces a configuration error rather than silently weakening the gate.
 
 ## Relationships
 
