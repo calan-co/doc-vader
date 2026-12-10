@@ -6,10 +6,9 @@ summary: Claim-authorized, schema-validated allowlisted metadata patches with no
 type: work-item
 subtype: feature
 lifecycle: active
-status: completed
-status_reason: completed
+status: running
+status_reason: reverting-for-pr-workflow
 priority: high
-completed_date: '2026-12-10'
 links:
   reference:
     - '[[work-package-store-contract]]'
@@ -36,6 +35,20 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60541
+    at: '2026-12-10T12:25:27.629Z'
+    before_sha256: 86b76bbd73321ef3bf610c3d8885505e872da4ae336d5e0101f2b42a47e8d3e5
+    category: execution
+    rule: rollback-completed-to-running-for-pr-workflow
+    from:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    to:
+      lifecycle: active
+      status: running
+      status_reason: reverting-for-pr-workflow
+    claim_sha256: bbd6f02b9b872e177d4d547420bf59da262403a644e9846223117f2831b8f758
 metadata_receipts:
   - item: wi:60541
     at: '2026-12-10T09:46:36.720Z'

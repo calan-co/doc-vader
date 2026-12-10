@@ -657,6 +657,17 @@ it.each(['terminal','execution'])('selects the %s rule using source and proposed
     } else expect(readFileSync(path.join(root,wi),'utf8')).toContain('status: completed');
   }
 });
+it('rechecks an expired claim immediately before terminal set-state rename', {timeout:30_000}, () => {
+  const {root,token,hook}=project('https://github.com/example/repo/pull/91','complete');
+  const expiry=path.join(root,'.git','expire.cjs');
+  writeFileSync(expiry,`const fs=require('node:fs/promises'),open=fs.open;fs.open=async(file,...args)=>{const handle=await open(file,...args);if(String(file).includes('.work-set-')){const p='.doc-vader/runtime/task-claims',native=require('node:fs');if(native.existsSync(p)){const store=JSON.parse(native.readFileSync(p));store.claims.find(claim=>claim.id===${JSON.stringify(token)}).expiresAt='1970-01-01T00:00:00.000Z';native.writeFileSync(p,JSON.stringify(store));}else{const db=new (process.getBuiltinModule('node:sqlite').DatabaseSync)('.doc-vader/runtime/runtime.sqlite');db.prepare('UPDATE claims SET expires_at = ? WHERE claim_token = ?').run('1970-01-01T00:00:00.000Z',${JSON.stringify(token)});db.close();}}return handle};require('node:module').syncBuiltinESMExports();`);
+  const result=spawnSync(process.execPath,['--no-warnings','--require',hook,'--require',expiry,cli,'work','set','wi-123','--status','completed','--reason','completed','--claim',token],{cwd:root,encoding:'utf8'});
+
+  expect(result.status,result.stderr).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_SET_INVALID_CLAIM');
+  expect(matter(readFileSync(path.join(root,wi),'utf8')).data.status).toBe('ready');
+});
+
 it('does not let metadata patch clobber a pinned C4 completion', {timeout:30_000}, async () => {
   const {root,run,token,hook}=project('https://github.com/example/repo/pull/91','complete');
   const operations=path.join(root,'patch.json'), signal=path.join(root,'patch-rename'), delay=path.join(root,'delay.cjs');

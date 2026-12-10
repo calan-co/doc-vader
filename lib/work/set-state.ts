@@ -4,6 +4,7 @@ import { access, lstat, mkdir, open, readFile, realpath, unlink } from 'node:fs/
 import path from 'node:path';
 import yaml from 'js-yaml';
 import { transitionTask } from '../task/transition.js';
+import { getClaimStatus } from '../task/claims.js';
 import { TaskCommandError } from '../task/errors.js';
 import { loadSchemas } from '../work-management/frontmatter-lint.js';
 import { resolveStateVector } from '../work-management/transition-profile.js';
@@ -16,6 +17,13 @@ import { commitCanonicalWorkItem } from './atomic-write.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const schema = 'schemas/work-management/frontmatter/work-item.json';
+
+async function assertActiveTerminalClaim(claimId: string, id: string, root: string): Promise<void> {
+  const claim = await getClaimStatus(claimId, { rootDir: root });
+  const claim_sha256 = digest(claimId);
+  if (claim.state !== 'active' || !claim.taskId) throw new TaskCommandError('WORK_SET_INVALID_CLAIM', 'Provided claim is not active.', { claim_sha256, state: claim.state });
+  if (canonicalizeWorkItemScopeRef(claim.taskId) !== id) throw new TaskCommandError('WORK_SET_CLAIM_MISMATCH', 'Provided claim belongs to a different Work Item.', { claim_sha256, claimTaskId: claim.taskId, id });
+}
 
 export async function setWorkState(root: string, workId: string, opts: { status: string; reason: string; claim?: string }) {
   root = await realpath(root);
@@ -86,6 +94,7 @@ export async function setWorkState(root: string, workId: string, opts: { status:
           root, file, expected: bytes, temp,
           beforeRename: async () => {
             if (scope) verifyPullRequestScope({root,taskId:data.id,workItem:file}, scope);
+            if (terminal) await assertActiveTerminalClaim(opts.claim!, id, root);
             authorize();
           },
           stale: () => new TaskCommandError('WORK_SET_STALE', 'Work Item changed before commit.', { id }),

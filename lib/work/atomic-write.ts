@@ -14,8 +14,8 @@ export async function commitCanonicalWorkItem(options: {
 }): Promise<void> {
   loadSqliteForJsonCommand();
   const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
-  // ponytail: SQLite releases this transaction on crash; use per-item rows only if global contention matters.
-  const database = new DatabaseSync(path.join(tmpdir(), `doc-vader-work-write-${createHash("sha256").update(options.root).digest("hex")}.sqlite`), { timeout: 5_000 });
+  // ponytail: per-item SQLite transactions release on crash; use rows only if same-item contention matters.
+  const database = new DatabaseSync(path.join(tmpdir(), `doc-vader-work-write-${createHash("sha256").update(options.file).digest("hex")}.sqlite`), { timeout: 5_000 });
   let transaction = false;
   const unchanged = async () => {
     if (await realpath(options.file) !== options.file || !(await lstat(options.file)).isFile() || !(await readFile(options.file)).equals(options.expected)) throw options.stale();
