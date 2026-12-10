@@ -6,8 +6,8 @@ summary: Claim-authorized, schema-validated allowlisted metadata patches with no
 type: work-item
 subtype: feature
 lifecycle: active
-status: running
-status_reason: reverting-for-pr-workflow
+status: completed
+status_reason: completed
 priority: high
 links:
   reference:
@@ -439,6 +439,57 @@ transition_receipts:
       status: running
       status_reason: reverting-for-pr-workflow
     claim_sha256: e3034da660e01154eddc60b0682ac5387aac645b621e352d61fa8c1fb8942ccf
+  - item: wi:60541
+    at: '2026-12-10T21:40:36.264Z'
+    before_sha256: 5fc865634affd049773ebb6e34789a6e853abd5ea0ae058e19287436c5fda69f
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: reverting-for-pr-workflow
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: e3034da660e01154eddc60b0682ac5387aac645b621e352d61fa8c1fb8942ccf
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/170
+      prId: 5753893326
+      repoId: 1095948626
+      source: pilot-readiness/wi60541-no-lock-recreation
+      head: 39701d36e5fda5b80d3c53e7d0929d284f4a9041
+      target: staging
+      base: 8f8579bccc89b0dcef2f785f50f7a2f7a8074433
+      inputs:
+        - .changeset/work-patch-metadata.md
+        - backlog/60541-author-schema-aware-work-item-metadata.md
+        - backlog/audit/auditing-backlog-report.json
+        - backlog/records/record-wi-60541-final-terminal-validation.md
+        - backlog/records/record-wi-60541-node22-json-stderr.md
+        - backlog/records/record-wi-60541-preterminal-62d2d070.md
+        - backlog/records/record-wi-60541-race-sync-validation.md
+        - backlog/records/record-wi-60541-validation-0293f6c.md
+        - backlog/records/record-wi-60541-validation-16e3763.md
+        - backlog/records/record-wi-60541-validation-3549afb.md
+        - backlog/records/record-wi-60541-validation-b2996f5.md
+        - backlog/records/record-wi-60541-validation-c1acba0.md
+        - backlog/records/record-wi-60541-validation-d067c2e.md
+        - cli/doc-vader.ts
+        - lib/runtime/sqlite-json.ts
+        - lib/task/transition.ts
+        - lib/work-management/index.ts
+        - lib/work/atomic-write.ts
+        - lib/work/command-inventory.ts
+        - lib/work/patch-metadata.ts
+        - lib/work/pull-request-scope.ts
+        - lib/work/set-state.ts
+        - schemas/work-management/contracts/work-item-structure.json
+        - tests/work-patch.test.ts
+        - tests/work-pr-scope.test.ts
+      outputs:
+        - backlog/60541-author-schema-aware-work-item-metadata.md
+      digest: f2a3700feff4a213b55a8088ebf7b4cdf2628dbd70f5c4840441d5f891e8f41a
 metadata_receipts:
   - item: wi:60541
     at: '2026-12-10T09:46:36.720Z'
@@ -461,6 +512,7 @@ metadata_receipts:
     operations_sha256: 31065f58e87ec19873c602a4c76e7706f547bfba8668e5b455ea41439b4de374
     paths:
       - /links/evidence/0
+completed_date: '2026-12-10'
 ---
 
 ## Goal
