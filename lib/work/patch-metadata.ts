@@ -35,7 +35,8 @@ function parsePointer(pointer: string): string[] {
 
 function assertAllowedPath(operation: Operation, segments: string[]): void {
   const [first, second] = segments;
-  const allowed = (segments.length === 1 && ["summary", "owner", "tags", "links"].includes(first)) ||
+  const allowed = (segments.length === 1 && ["summary", "owner", "tags"].includes(first)) ||
+    (first === "links" && segments.length === 1 && operation.op !== "remove") ||
     (first === "tags" && segments.length === 2) ||
     (first === "links" && second !== undefined && allowedLinkKeys.has(second));
   if (!allowed || first === "links" && segments.length === 1 && operation.value !== undefined &&

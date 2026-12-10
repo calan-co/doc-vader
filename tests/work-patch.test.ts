@@ -145,6 +145,22 @@ it.each(['/status', '/id', '/transition_receipts', '/completed_date'])('rejects 
   expect(readFileSync(path.join(root, file))).toEqual(before);
 });
 
+it.each(['/links', '/links/depends_on'])('rejects removal of non-allowlisted links at %s without changing canonical bytes', patchPath => {
+  const root = project();
+  const claim = activeClaim(root);
+  const target = path.join(root, file);
+  writeFileSync(target, readFileSync(target, 'utf8').replace('tags: [keep, afk]', "tags: [keep, afk]\r\nlinks:\r\n  depends_on: ['[[wi-999]]']"));
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify([{ op: 'remove', path: patchPath }]));
+  const before = readFileSync(target);
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
+
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_PATCH_PATH_FORBIDDEN');
+  expect(readFileSync(target)).toEqual(before);
+});
+
 it('rejects terminal Work Items before changing canonical bytes', () => {
   const root = project();
   const claim = activeClaim(root);
