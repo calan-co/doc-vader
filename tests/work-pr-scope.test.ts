@@ -251,7 +251,6 @@ it('recovers a published rename without path locks while retaining pinned input 
   const {run}=project('https://github.com/example/repo/pull/91','recover-rename');
   const args=['work','recover','wi-123','--json'];
   const preview=run(...args,'--dry-run'); expect(preview.status,preview.stderr).toBe(0);
-  expect(JSON.parse(preview.stdout).plannedInitialLockPaths).toEqual([]);
   const write=run(...args); expect(write.status,write.stderr).toBe(0);
   expect(JSON.parse(write.stdout)).toMatchObject({transition:{frontmatter:{status:'ready'}}});
 });
@@ -277,7 +276,7 @@ it.each(['wrong-branch','requested-branch','moved-base','retarget','stale-base',
   if (fault === 'removed-link' || relocated) writeFileSync(target,readFileSync(target,'utf8').replace(/  pull_requests:.+\n/,''));
   const state = () => {
     const store=openRuntimeSqliteStore({rootDir:root});
-    try { return [store.listClaims(),store.listLocks(),store.listScopeLocks(),store.listExecutionLogEntries(),readFileSync(target),readFileSync(path.join(root,record)),git('status','--porcelain'),existsSync(path.join(root,'.doc-vader/runtime/recovery-checkpoints'))]; }
+    try { return [store.listClaims(),store.listExecutionLogEntries(),readFileSync(target),readFileSync(path.join(root,record)),git('status','--porcelain'),existsSync(path.join(root,'.doc-vader/runtime/recovery-checkpoints'))]; }
     finally { store.close(); }
   };
   const before=state();

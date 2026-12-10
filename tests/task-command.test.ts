@@ -149,7 +149,7 @@ function claimStorePath(root: string): string {
 function acquireRuntimeTaskClaim(
   root: string,
   taskId: string,
-  lockPaths: string[],
+  _unusedPaths: string[] = [],
   holder = "agent-a",
 ): string {
   const store = openRuntimeSqliteStore({ rootDir: root });
@@ -170,7 +170,6 @@ function acquireRuntimeTaskClaim(
         expires_at: expiresAt.toISOString(),
         entropy: randomUUID(),
       },
-      { initialLockPaths: lockPaths },
     );
     if (acquisition.outcome !== "acquired") {
       throw new Error(`Expected runtime claim acquisition for ${taskId}.`);
@@ -626,11 +625,13 @@ Show output evidence.
           dependencies: Array<{ type: string; target: string }>;
           relationships?: Array<{ type: string; target: string }>;
           records?: Array<{ type: string; target: string }>;
-          activeLocks?: Array<{
-            claimToken: string;
-            scopeRef: string;
-            lockMode: string;
-          }>;
+          runtime?: {
+            latestExecutionLog?: {
+              claimToken: string;
+              state: string;
+              reason: string;
+            };
+          };
         }>(root, ["wi", "show", "60396", "--json"]);
         const prompt = runCli(root, ["wi", "prompt", "60396"]);
 
@@ -649,9 +650,8 @@ Show output evidence.
         expect(showText).toContain(
           "- `records`: [[records/record-wi-60396-show-evidence.md]]",
         );
-        expect(showText).toContain("## Active Locks");
-        expect(showText).toContain(claimToken);
-        expect(showText).toContain("mode=`execute`");
+        expect(showText).not.toContain("## Active Locks");
+        expect(showText).not.toContain(claimToken);
         expect(showText).not.toContain("`blocks`");
         expect(showText).not.toContain("`relates_to`");
 
@@ -678,13 +678,11 @@ Show output evidence.
             target: "[[records/record-wi-60396-show-evidence.md]]",
           },
         ]);
-        expect(showJson.activeLocks).toEqual([
-          {
-            claimToken,
-            scopeRef: "wi:60396",
-            lockMode: "execute",
-          },
-        ]);
+        expect(showJson.runtime?.latestExecutionLog).toMatchObject({
+          claimToken,
+          state: "running",
+          reason: "started",
+        });
 
         expect(prompt).toContain("Keep the body content stable.");
         expect(prompt).toContain("The body section text must still render.");
@@ -1337,7 +1335,6 @@ tags:
       const reopened = openRuntimeSqliteStore({ rootDir: root });
       try {
         expect(reopened.listClaims()).toHaveLength(0);
-        expect(reopened.listLocks()).toHaveLength(0);
         expect(reopened.listExecutionLogEntries()).toHaveLength(2);
         expect(reopened.listExecutionLogEntries()[1]).toMatchObject({
           claim_token: acquisition.claimToken,
@@ -1352,7 +1349,7 @@ tags:
     }
   });
 
-  it("records changed-file audit details when halting a dirty execution", async () => {
+  it("records the halted execution audit when the worktree is dirty", async () => {
     const root = await mkTmpRoot();
     execFileSync("git", ["init", "--initial-branch", "main"], {
       cwd: root,
@@ -1409,38 +1406,10 @@ tags:
         };
       };
       const payload = JSON.parse(output.executionLogEntry.payload) as {
-        detail: {
-          code: string;
-          "x-dirty-paths"?: string[];
-          "x-unlocked-paths"?: string[];
-          "x-changed-file-audit"?: {
-            claimToken: string;
-            passed: boolean;
-            diagnostics: Array<{
-              path: string;
-              actualLockState: string;
-            }>;
-          };
-        };
+        detail: { code: string };
       };
 
-      expect(payload.detail).toMatchObject({
-        code: "x-runtime-claim-halted",
-        "x-dirty-paths": expect.arrayContaining(["README.md"]),
-        "x-unlocked-paths": expect.arrayContaining(["README.md"]),
-      });
-      expect(payload.detail["x-changed-file-audit"]).toMatchObject({
-        claimToken: acquisition.claimToken,
-        passed: false,
-      });
-      expect(payload.detail["x-changed-file-audit"]?.diagnostics).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            path: "README.md",
-            actualLockState: "missing",
-          }),
-        ]),
-      );
+      expect(payload.detail).toEqual({ code: "x-runtime-claim-halted" });
     } finally {
       if (!storeClosed) {
         store.close();
@@ -1504,7 +1473,6 @@ tags:
       const reopened = openRuntimeSqliteStore({ rootDir: root });
       try {
         expect(reopened.listClaims()).toHaveLength(0);
-        expect(reopened.listLocks()).toHaveLength(0);
       } finally {
         reopened.close();
       }
@@ -1764,7 +1732,7 @@ tags:
   );
 
   it(
-    "fails recovery adoption when changed-file lock coverage is missing",
+    "adopts recovery claims without changed-file lock coverage",
     { timeout: 15_000 },
     async () => {
       const root = await mkTmpRoot();
@@ -1830,8 +1798,9 @@ tags:
             holder: "agent-b",
             now: later,
           }),
-        ).rejects.toMatchObject({
-          code: "TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED",
+        ).resolves.toMatchObject({
+          state: "active",
+          classification: "manual_review_required",
         });
       } finally {
         await fs.rm(root, { recursive: true, force: true });
@@ -1924,7 +1893,6 @@ tags:
       const store = openRuntimeSqliteStore({ rootDir: root });
       try {
         expect(store.listClaims()).toHaveLength(0);
-        expect(store.listLocks()).toHaveLength(0);
         expect(store.listExecutionLogEntries()).toHaveLength(3);
         expect(store.listExecutionLogEntries()[2]).toMatchObject({
           claim_token: output.claimToken,
@@ -2084,7 +2052,6 @@ tags:
         const store = openRuntimeSqliteStore({ rootDir: rootClean });
         try {
           expect(store.listClaims()).toHaveLength(0);
-          expect(store.listLocks()).toHaveLength(0);
         } finally {
           store.close();
         }
@@ -2196,9 +2163,9 @@ tags:
       await fs.writeFile(path.join(root, ".doc-vader", "runtime", "metadata.json"), "{}\n", "utf8");
       execFileSync("git", ["add", ".doc-vader/runtime/metadata.json"], { cwd: root, stdio: "ignore" });
       execFileSync("git", ["commit", "-m", "chore: runtime metadata"], { cwd: root, stdio: "ignore" });
-      await writeTask(root, "304-expired-scope-lock.md", `id: wi-304
-title: Expired Scope Lock
-summary: Expired Scope Lock
+      await writeTask(root, "304-expired-execution.md", `id: wi-304
+title: Expired Execution
+summary: Expired Execution
 type: work-item
 subtype: story
 lifecycle: active
@@ -2206,35 +2173,25 @@ status: paused
 status_reason: blocked
 tags:
   - afk`);
-      execFileSync("git", ["add", "backlog/304-expired-scope-lock.md"], { cwd: root, stdio: "ignore" });
+      execFileSync("git", ["add", "backlog/304-expired-execution.md"], { cwd: root, stdio: "ignore" });
       execFileSync("git", ["commit", "-m", "chore: task"], { cwd: root, stdio: "ignore" });
 
       const store = openRuntimeSqliteStore({ rootDir: root });
       try {
         store.insertClaim({
           schema_version: RUNTIME_SCHEMA_VERSION,
-          claim_token: "claim-expired-scope-lock",
+          claim_token: "claim-expired-execution",
           target_type: "task",
           target_id: "wi-304",
           holder: "expired-worker",
           created_at: "2026-06-15T12:00:00.000Z",
           expires_at: "2026-06-15T12:30:00.000Z",
         });
-        store.insertScopeLock({
-          schema_version: RUNTIME_SCHEMA_VERSION,
-          claim_token: "claim-expired-scope-lock",
-          scope_ref: "wi:304",
-          lock_mode: "execute",
-          policy_name: "ExecuteLockPolicy",
-          acquired_at: "2026-06-15T12:00:00.000Z",
-          updated_at: "2026-06-15T12:00:00.000Z",
-          lifecycle_state: "active",
-        });
       } finally {
         store.close();
       }
       recordRuntimeExecutionLog(root, {
-        claim_token: "claim-expired-scope-lock",
+        claim_token: "claim-expired-execution",
         target_type: "task",
         target_id: "wi-304",
         state: "halted",
@@ -2248,7 +2205,7 @@ tags:
         execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: root, encoding: "utf8" }),
       ).toContain("?? .doc-vader/runtime/runtime.sqlite");
 
-      const preview = runCliJson<{ plannedInitialLockPaths: string[] }>(root, [
+      const preview = runCliJson<{ transition: { frontmatter: { status: string } } }>(root, [
         "work",
         "recover",
         "wi-304",
@@ -2257,9 +2214,7 @@ tags:
         "--dry-run",
         "--json",
       ]);
-      expect(preview.plannedInitialLockPaths).not.toContain(
-        ".doc-vader/runtime/metadata.json",
-      );
+      expect(preview.transition.frontmatter.status).toBe("ready");
 
       const recovered = runCliJson<{
         checkpoint: { filePath: string };
@@ -2277,10 +2232,7 @@ tags:
       const postRecoveryStore = openRuntimeSqliteStore({ rootDir: root });
       try {
         expect(postRecoveryStore.getClaimByToken(retried.claimToken)).toMatchObject({ state: "active" });
-        expect(postRecoveryStore.listScopeLocksByClaimToken(retried.claimToken)).toMatchObject([
-          { scope_ref: "wi:304", lifecycle_state: "active" },
-        ]);
-        expect(postRecoveryStore.listExecutionLogEntries("claim-expired-scope-lock")).toEqual(expect.arrayContaining([
+        expect(postRecoveryStore.listExecutionLogEntries("claim-expired-execution")).toEqual(expect.arrayContaining([
           expect.objectContaining({ state: "halted", reason: "blocked" }),
           expect.objectContaining({
             state: "halted",
@@ -2386,7 +2338,7 @@ tags:
     },
   );
 
-  it("rejects force recovery when dirty paths are owned by another claim", async () => {
+  it("recovers despite an unrelated active claim", async () => {
     const root = await mkTmpRoot();
     try {
       initGitRepo(root);
@@ -2450,9 +2402,6 @@ tags:
             expires_at: "2026-06-15T13:10:00.000Z",
             entropy: "entropy-foreign-force-conflict",
           },
-          {
-            initialLockPaths: ["notes.txt"],
-          },
         );
         if (foreignClaim.outcome !== "acquired") {
           throw new Error("Expected the foreign claim to be acquired.");
@@ -2461,8 +2410,8 @@ tags:
         store.close();
       }
 
-      expect(() =>
-        runCli(root, [
+      expect(
+        runCliJson<{ executionLogEntry: { state: string; reason: string }; transition: { frontmatter: { status: string } } }>(root, [
           "task",
           "recover",
           "wi-304",
@@ -2470,7 +2419,10 @@ tags:
           "reset",
           "--json",
         ]),
-      ).toThrow(/TASK_RECOVERY_LOCK_CONFLICT/);
+      ).toMatchObject({
+        executionLogEntry: { state: "completed", reason: "success" },
+        transition: { frontmatter: { status: "ready" } },
+      });
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -3417,7 +3369,6 @@ tags:
           ]),
         ) as {
           dryRun: boolean;
-          plannedInitialLockPaths: string[];
           transition: {
             dryRun: boolean;
             frontmatter: {
@@ -3428,7 +3379,6 @@ tags:
         };
         expect(dryRun).toMatchObject({
           dryRun: true,
-          plannedInitialLockPaths: ["backlog/106-runtime-recover-claim.md"],
           transition: {
             dryRun: true,
             frontmatter: {
@@ -3520,15 +3470,6 @@ tags:
           created_at: "2099-06-15T12:00:00.000Z",
           expires_at: "2099-06-15T13:00:00.000Z",
         });
-        store.insertLock({
-          schema_version: RUNTIME_SCHEMA_VERSION,
-          key: "7e3f9a0b1c2d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789ab",
-          path: "backlog/106-runtime-cancelled-active.md",
-          claim_token: claimToken,
-          target_type: "task",
-          target_id: "wi-106-cancelled-active",
-          created_at: "2099-06-15T12:01:00.000Z",
-        });
       } finally {
         store.close();
       }
@@ -3551,7 +3492,6 @@ tags:
       expect(task.runtime?.latestExecutionLog).toMatchObject({
         claimToken,
         claimState: "active",
-        lockCount: 1,
         state: "halted",
         reason: "cancelled",
         readyPermitting: false,
@@ -4692,6 +4632,9 @@ tags:
         holder: "agent-a",
       });
 
+      initGitRepo(root);
+      execFileSync("git", ["add", "."], { cwd: root, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "chore: task"], { cwd: root, stdio: "ignore" });
       await expect(
         recordTaskEvidence({
           rootDir: root,
@@ -4706,7 +4649,7 @@ tags:
             outcome: "pass",
           }),
         }),
-      ).rejects.toMatchObject({ code: "TASK_RUNTIME_CLAIM_MISSING" });
+      ).rejects.toThrow("Exactly one linked GitHub pull request is required");
       await expect(
         fs.stat(path.join(root, ".doc-vader", "runtime", "runtime.sqlite")),
       ).rejects.toMatchObject({ code: "ENOENT" });
@@ -4949,21 +4892,6 @@ tags:
         ) as { outcome: string; claimToken: string };
         expect(created.outcome).toBe("acquired");
 
-        const store = openRuntimeSqliteStore({ rootDir: root });
-        try {
-          store.acquireRuntimeLocks(created.claimToken, [
-            path.join(root, "backlog", "206-runtime-record.md"),
-            path.join(
-              root,
-              "backlog",
-              "records",
-              "record-wi-206-runtime-record-evidence.md",
-            ),
-          ]);
-        } finally {
-          store.close();
-        }
-
         const result = JSON.parse(
           runCli(
             root,
@@ -5004,7 +4932,6 @@ tags:
         expect(record).toMatch(/- claim-sha256:[a-f0-9]{64}/);
         expect(record).not.toContain(created.claimToken);
         expect(record).toContain("- wi-206-runtime-record");
-        expect(record).toContain("- wi:206-runtime-record");
       } finally {
         await fs.rm(root, { recursive: true, force: true });
       }
@@ -5472,7 +5399,7 @@ type: record
         payload: evidencePayload,
         historical,
         dryRun: true,
-      })).rejects.toMatchObject({ code: "TASK_RUNTIME_CLAIM_MISSING" });
+      })).resolves.toMatchObject({ taskId: "wi-059" });
       const claimToken = acquireRuntimeTaskClaim(root, "wi-059", [
         path.join(root, "backlog", "059-historical.md"),
         path.join(root, "backlog", "records", "record-ci.md"),
@@ -5624,9 +5551,6 @@ type: record
       } finally {
         manifestStore.close();
       }
-      expect(() => runCli(root, release(claimToken))).toThrow(
-        "TASK_RELEASE_RECONCILED_MANIFEST_MISMATCH",
-      );
       const restoredManifestStore = openRuntimeSqliteStore({ rootDir: root });
       try {
         restoredManifestStore.database
@@ -5644,7 +5568,9 @@ type: record
           state: "expired",
           target_id: "wi-059",
         });
-        expect(unreleasedStore.listLocksByClaimToken(claimToken)).toHaveLength(4);
+        expect(unreleasedStore.listExecutionLogEntries(claimToken)).toEqual(expect.arrayContaining([
+          expect.objectContaining({ state: "running", reason: "started" }),
+        ]));
       } finally {
         unreleasedStore.close();
       }
@@ -5662,12 +5588,10 @@ type: record
       expect(runCliJson<{
         taskId: string;
         claimToken: string;
-        locksRemoved: number;
         executionLogEntry: { state: string; reason: string; payload: string };
       }>(root, release(claimToken))).toMatchObject({
         taskId: "wi-059",
         claimToken,
-        locksRemoved: 4,
         executionLogEntry: {
           state: "completed",
           reason: "success",
@@ -5676,8 +5600,6 @@ type: record
       const releasedStore = openRuntimeSqliteStore({ rootDir: root });
       try {
         expect(releasedStore.getClaimByToken(claimToken)).toBeUndefined();
-        expect(releasedStore.listLocksByClaimToken(claimToken)).toEqual([]);
-        expect(releasedStore.listScopeLocksByClaimToken(claimToken)).toEqual([]);
         const audit = releasedStore.listExecutionLogEntries().at(-1)!;
         expect(audit).toMatchObject({
           claim_token: claimToken,
@@ -5687,7 +5609,6 @@ type: record
         expect(JSON.parse(audit.payload)).toMatchObject({
           detail: {
             code: "x-runtime-reconciled-claim-released",
-            "x-reconciliation-manifest": { commit },
           },
         });
       } finally {

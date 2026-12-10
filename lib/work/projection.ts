@@ -3,10 +3,7 @@ import { promises as fs } from "node:fs";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import {
-  type RuntimeClaimRecord,
-  type RuntimeScopeLockRecord,
-} from "../runtime/index.js";
+import { type RuntimeClaimRecord } from "../runtime/index.js";
 import { canonicalizeScopeRef, canonicalizeWorkItemScopeRef } from "./scope-ref.js";
 import { stripWikiLink } from "./wiki-link.js";
 
@@ -18,7 +15,6 @@ export type WorkGraphEdgeType =
   | "depends_on"
   | "belongs_to"
   | "implements"
-  | "locks"
   | "records"
   | "references";
 
@@ -87,7 +83,6 @@ export interface ProjectWorkGraphOptions {
 
 export interface RuntimeProjectionState {
   claims: RuntimeClaimRecord[];
-  scopeLocks: RuntimeScopeLockRecord[];
 }
 
 interface MarkdownDocument {
@@ -497,16 +492,6 @@ function createClaimScopeNode(record: RuntimeClaimRecord): WorkGraphNode {
       targetType: record.target_type,
       targetId: record.target_id,
       state: record.state,
-    },
-  });
-}
-
-function createRuntimeLockScopeNode(scopeRef: string): WorkGraphNode {
-  return createScopeNode({
-    id: canonicalScopeNodeId(scopeRef),
-    label: scopeRef,
-    properties: {
-      scopeRef,
     },
   });
 }
@@ -958,26 +943,6 @@ function toReadonlyRuntimeClaimRecord(
   };
 }
 
-function toReadonlyRuntimeScopeLockRecord(
-  row: Record<string, unknown>,
-): RuntimeScopeLockRecord {
-  const metadata = parseJsonObject(row.metadata);
-  return {
-    schema_version: row.schema_version as RuntimeScopeLockRecord["schema_version"],
-    claim_token: row.claim_token as string,
-    scope_ref: row.scope_ref as string,
-    lock_mode: row.lock_mode as RuntimeScopeLockRecord["lock_mode"],
-    policy_name: row.policy_name as RuntimeScopeLockRecord["policy_name"],
-    acquired_at: row.acquired_at as string,
-    updated_at: row.updated_at as string,
-    lifecycle_state: row.lifecycle_state as RuntimeScopeLockRecord["lifecycle_state"],
-    ...(typeof row.released_at === "string"
-      ? { released_at: row.released_at as string }
-      : {}),
-    ...(metadata ? { metadata } : {}),
-  };
-}
-
 function hasDatabaseObject(database: DatabaseSync, objectName: string): boolean {
   const row = database
     .prepare(
@@ -994,7 +959,7 @@ function hasDatabaseObject(database: DatabaseSync, objectName: string): boolean 
 function readRuntimeProjectionState(rootDir: string): RuntimeProjectionState {
   const databasePath = path.join(rootDir, ".doc-vader", "runtime", "runtime.sqlite");
   if (!existsSync(databasePath)) {
-    return { claims: [], scopeLocks: [] };
+    return { claims: [] };
   }
 
   let database: DatabaseSync | undefined;
@@ -1007,107 +972,9 @@ function readRuntimeProjectionState(rootDir: string): RuntimeProjectionState {
         ).all() as Record<string, unknown>[])
           .map(toReadonlyRuntimeClaimRecord)
       : [];
-    const scopeLocks = hasDatabaseObject(database, "claim_scope_locks")
-      ? (database.prepare(
-          `SELECT * FROM claim_scope_locks
-           ORDER BY acquired_at, scope_ref, lock_mode`,
-        ).all() as Record<string, unknown>[])
-          .map(toReadonlyRuntimeScopeLockRecord)
-      : [];
-    return { claims, scopeLocks };
+    return { claims };
   } finally {
     database?.close();
-  }
-}
-
-function createRuntimeLockEdgeProperties(
-  scopeLock: RuntimeScopeLockRecord,
-  claim: RuntimeClaimRecord,
-  resolvedTargetId: string,
-): JsonObject {
-  return {
-    sourceKey: "scope_lock",
-    rawTarget: scopeLock.scope_ref,
-    resolvedTargetId,
-    claimToken: scopeLock.claim_token,
-    scopeRef: scopeLock.scope_ref,
-    lockMode: scopeLock.lock_mode,
-    policyName: scopeLock.policy_name,
-    acquiredAt: scopeLock.acquired_at,
-    updatedAt: scopeLock.updated_at,
-    lifecycleState: scopeLock.lifecycle_state,
-    releasedAt: scopeLock.released_at,
-    targetType: claim.target_type,
-    targetId: claim.target_id,
-    claimState: claim.state,
-  };
-}
-
-function ensureRuntimeLockScopeNode(
-  scopeRef: string,
-  nodes: WorkGraphNode[],
-  nodesById: Map<string, WorkGraphNode>,
-  scopeNodeIds: Set<string>,
-): WorkGraphNode {
-  const scopeNodeId = `scope:${canonicalScopeNodeId(scopeRef)}`;
-  let scopeNode = nodesById.get(scopeNodeId);
-
-  if (!scopeNode) {
-    scopeNode = createRuntimeLockScopeNode(scopeRef);
-    nodes.push(scopeNode);
-    nodesById.set(scopeNode.id, scopeNode);
-  }
-
-  scopeNodeIds.add(scopeNode.id);
-  return scopeNode;
-}
-
-function projectRuntimeLockEdges(options: {
-  claims: RuntimeClaimRecord[];
-  scopeLocks: RuntimeScopeLockRecord[];
-  nodes: WorkGraphNode[];
-  edges: WorkGraphEdge[];
-  nodesById: Map<string, WorkGraphNode>;
-  scopeNodeIds: Set<string>;
-}): void {
-  const claimsByToken = new Map(
-    options.claims.map((claim) => [claim.claim_token, claim] as const),
-  );
-
-  for (const scopeLock of options.scopeLocks) {
-    if (scopeLock.lifecycle_state !== "active") {
-      continue;
-    }
-
-    const claimNodeId = `claim:${scopeLock.claim_token}`;
-    const claimNode = options.nodesById.get(claimNodeId);
-    const claim = claimsByToken.get(scopeLock.claim_token);
-    if (!claimNode || !claim) {
-      continue;
-    }
-
-    const scopeNode = ensureRuntimeLockScopeNode(
-      scopeLock.scope_ref,
-      options.nodes,
-      options.nodesById,
-      options.scopeNodeIds,
-    );
-
-    options.edges.push(
-      createEdge(
-        claimNode,
-        scopeNode,
-        "locks",
-        "formal",
-        {
-          kind: "runtime",
-          claimToken: scopeLock.claim_token,
-        },
-        {
-          ...createRuntimeLockEdgeProperties(scopeLock, claim, scopeNode.id),
-        },
-      ),
-    );
   }
 }
 
@@ -1499,15 +1366,6 @@ export async function projectWorkGraph(
       ),
     );
   }
-  projectRuntimeLockEdges({
-    claims: runtimeState.claims,
-    scopeLocks: runtimeState.scopeLocks,
-    nodes,
-    edges,
-    nodesById,
-    scopeNodeIds,
-  });
-
   for (const classifiedDocument of classifiedDocuments) {
     if (!isProjectableDocument(classifiedDocument)) {
       continue;

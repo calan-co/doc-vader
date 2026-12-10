@@ -273,7 +273,6 @@ describe("work graph UAC review fixture", () => {
         "depends_on",
         "belongs_to",
         "implements",
-        "locks",
         "records",
         "references",
       ]),
@@ -303,7 +302,7 @@ describe("work graph UAC review fixture", () => {
     expect(parsedExport.command).toBe("export");
     expect(parsedExport.summary).toEqual({
       nodeCount: 8,
-      edgeCount: 12,
+      edgeCount: 10,
       diagnosticCount: 1,
       nodeTypes: [
         { type: "scope", count: 4 },
@@ -315,13 +314,12 @@ describe("work graph UAC review fixture", () => {
         { type: "records", count: 4 },
         { type: "belongs_to", count: 2 },
         { type: "depends_on", count: 2 },
-        { type: "locks", count: 2 },
         { type: "implements", count: 1 },
         { type: "references", count: 1 },
       ],
     });
     expect(parsedExport.nodes).toHaveLength(8);
-    expect(parsedExport.edges).toHaveLength(12);
+    expect(parsedExport.edges).toHaveLength(10);
     expect(parsedExport.diagnostics).toEqual([
       {
         classification: "unsupported",

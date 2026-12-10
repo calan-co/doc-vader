@@ -542,7 +542,6 @@ function collectBlockedReasons(
   return [
     ...gitState.resumeBlockedReasons,
     ...(latestExecution?.claimState === "active" ? ["claim-active"] : []),
-    ...((latestExecution?.lockCount ?? 0) > 0 ? ["locks-active"] : []),
   ];
 }
 
@@ -722,7 +721,7 @@ export function formatTaskStatusText(report: TaskStatusReport): string {
     lines.push(
       `- latest execution: ${latest.state}/${latest.reason} claim=${
         latest.claimState ?? "unknown"
-      } locks=${latest.lockCount ?? "unknown"}`,
+      }`,
     );
   }
   lines.push(...formatGraphStatusText(report.graph));

@@ -68,11 +68,7 @@ async function writeTask(
   );
 }
 
-function acquireRuntimeTaskClaim(
-  root: string,
-  taskId: string,
-  lockPaths: string[] = [],
-): string {
+function acquireRuntimeTaskClaim(root: string, taskId: string): string {
   const store = openRuntimeSqliteStore({ rootDir: root });
   try {
     const result = store.acquireRuntimeClaim(
@@ -84,7 +80,6 @@ function acquireRuntimeTaskClaim(
         created_at: new Date().toISOString(),
         expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
       },
-      { initialLockPaths: lockPaths },
     );
     if (result.outcome !== "acquired") {
       throw new Error(`Failed to acquire runtime claim for ${taskId}.`);
@@ -118,10 +113,7 @@ tags:
         "## Acceptance Criteria\n\n- [x] Do the thing\n",
       );
 
-      const created = acquireRuntimeTaskClaim(root, "wi-60373-create", [
-        "backlog/60373-create.md",
-        "backlog/records/record-wi-60373-create-evidence.md",
-      ]);
+      const created = acquireRuntimeTaskClaim(root, "wi-60373-create");
 
       const status = JSON.parse(
         runCli(root, ["claim", "status", created, "--json"]),
@@ -193,7 +185,6 @@ tags:
       const postCompleteStore = openRuntimeSqliteStore({ rootDir: root });
       try {
         expect(postCompleteStore.listClaims()).toHaveLength(0);
-        expect(postCompleteStore.listLocks()).toHaveLength(0);
         expect(postCompleteStore.listExecutionLogEntries()).toHaveLength(2);
         expect(
           postCompleteStore.listExecutionLogEntries()[1],
@@ -244,12 +235,10 @@ tags:
         ]),
       ) as {
         claimToken: string;
-        locksRemoved: number;
         executionLogEntry: { state: string; reason: string };
       };
       expect(failed).toMatchObject({
         claimToken: failCreated,
-        locksRemoved: 0,
         executionLogEntry: {
           state: "failed",
           reason: "error",
@@ -264,7 +253,6 @@ tags:
           target_id: "wi-60373-create",
           state: "active",
         });
-        expect(postFailStore.listLocks()).toHaveLength(0);
         expect(postFailStore.listExecutionLogEntries()).toHaveLength(5);
         expect(postFailStore.listExecutionLogEntries()[4]).toMatchObject({
           claim_token: failCreated,
@@ -310,10 +298,7 @@ tags:
         "## Acceptance Criteria\n\n- [x] Do the thing\n",
       );
 
-      const created = acquireRuntimeTaskClaim(root, "wi-60373-dry-run", [
-        "backlog/60373-dry-run.md",
-        "backlog/records/record-wi-60373-dry-run-evidence.md",
-      ]);
+      const created = acquireRuntimeTaskClaim(root, "wi-60373-dry-run");
 
       JSON.parse(
         runCli(
@@ -357,7 +342,7 @@ tags:
       const store = openRuntimeSqliteStore({ rootDir: root });
       try {
         expect(store.listClaims()).toHaveLength(1);
-        expect(store.listLocks()).toHaveLength(2);
+        expect(store.listExecutionLogEntries()).toHaveLength(1);
       } finally {
         store.close();
       }
@@ -692,15 +677,6 @@ tags:
         created_at: "2026-06-20T00:00:00.000Z",
         expires_at: "2026-06-20T00:30:00.000Z",
       });
-      store.insertLock({
-        schema_version: "runtime-entity/v1",
-        key: "e4c9a7f2f8e4d5f0d6b8d9d1e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3",
-        path: "backlog/claim-prune.md",
-        claim_token: expired.claim_token,
-        target_type: "task",
-        target_id: "wi-expired-cli",
-        created_at: "2026-06-20T00:05:00.000Z",
-      });
     } finally {
       store.close();
     }
@@ -709,22 +685,16 @@ tags:
       runCli(root, ["claim", "cleanup", "--expired", "until=now", "--json"]),
     ) as {
       outcome: string;
-      removed: Array<{ claimToken: string; locksRemoved: number }>;
+      removed: Array<{ claimToken: string }>;
     };
     expect(pruned).toMatchObject({
       outcome: "removed",
-      removed: [
-        {
-          claimToken: "claim-expired-cli",
-          locksRemoved: 1,
-        },
-      ],
+      removed: [{ claimToken: "claim-expired-cli" }],
     });
 
     const postPruneStore = openRuntimeSqliteStore({ rootDir: root });
     try {
       expect(postPruneStore.listClaims()).toHaveLength(0);
-      expect(postPruneStore.listLocks()).toHaveLength(0);
       expect(postPruneStore.listExecutionLogEntries()).toHaveLength(0);
     } finally {
       postPruneStore.close();
@@ -758,23 +728,17 @@ tags:
     }
     const removed = JSON.parse(rmOutput) as {
       outcome: string;
-      conflicts: Array<{ claim_token: string; reason: string; state?: string }>;
+      conflicts: Array<{ claim_token: string; reason: string }>;
     };
-    expect(removed).toMatchObject({
-      outcome: "conflict",
-      conflicts: [
-        {
-          claim_token: activeClaimToken,
-          reason: "active",
-          state: "active",
-        },
-      ],
-    });
+    expect(removed.outcome).toBe("conflict");
+    expect(removed.conflicts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ claim_token: activeClaimToken, reason: "active" }),
+      expect.objectContaining({ claim_token: activeClaimToken, reason: "running" }),
+    ]));
 
     const postRemoveStore = openRuntimeSqliteStore({ rootDir: root });
     try {
       expect(postRemoveStore.listClaims()).toHaveLength(1);
-      expect(postRemoveStore.listLocks()).toHaveLength(0);
       expect(postRemoveStore.listExecutionLogEntries()).toHaveLength(1);
     } finally {
       postRemoveStore.close();

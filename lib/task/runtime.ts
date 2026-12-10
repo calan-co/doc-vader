@@ -16,7 +16,6 @@ export interface TaskRuntimeExecutionLog {
   createdAt: string;
   readyPermitting: boolean;
   claimState?: "active" | "expired" | "missing";
-  lockCount?: number;
   branch?: string;
   worktree?: string;
 }
@@ -33,7 +32,6 @@ function toExecutionSummary(
   entry: RuntimeExecutionLogRecord,
   options: {
     claimState?: "active" | "expired" | "missing";
-    lockCount?: number;
     branch?: string;
     worktree?: string;
   } = {},
@@ -47,7 +45,6 @@ function toExecutionSummary(
     createdAt: entry.created_at,
     readyPermitting: entry.state === "completed" && entry.reason === "success",
     ...(options.claimState ? { claimState: options.claimState } : {}),
-    ...(options.lockCount !== undefined ? { lockCount: options.lockCount } : {}),
     ...(options.branch ? { branch: options.branch } : {}),
     ...(options.worktree ? { worktree: options.worktree } : {}),
   };
@@ -103,12 +100,10 @@ export async function loadTaskExecutionLogSummaries(options: {
     return new Map(
       [...summaries.entries()].map(([taskId, entry]) => {
         const claim = store.getClaimByToken(entry.claim_token);
-        const locks = store.listLocksByClaimToken(entry.claim_token);
         return [
           taskId,
           toExecutionSummary(entry, {
             claimState: claim?.state ?? "missing",
-            lockCount: locks.length,
             branch: claimMetadataString(claim?.metadata, "branch"),
             worktree: claimMetadataString(claim?.metadata, "worktree"),
           }),

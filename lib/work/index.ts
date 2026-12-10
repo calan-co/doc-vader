@@ -93,7 +93,6 @@ export {
   renderHumanTaskShow as renderHumanWorkShow,
   type LoadTaskShowOptions as LoadWorkShowOptions,
   type RenderTaskShowOptions as RenderHumanWorkShowOptions,
-  type TaskShowActiveLock as WorkShowActiveLock,
   type TaskShowModel as WorkShowModel,
   type TaskShowRecordRelationship as WorkShowRecordRelationship,
   type TaskShowRelationship as WorkShowRelationship,

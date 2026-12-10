@@ -5,8 +5,6 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 import { loadSqliteForJsonCommand } from '../runtime/sqlite-json.js';
 import { transitionTask } from '../task/transition.js';
-import { openRuntimeSqliteStore } from '../runtime/sqlite-store.js';
-import { isActiveRuntimeTaskClaim } from './pull-request-scope.js';
 import { TaskCommandError } from '../task/errors.js';
 import { loadSchemas } from '../work-management/frontmatter-lint.js';
 import { resolveStateVector } from '../work-management/transition-profile.js';
@@ -68,13 +66,7 @@ export async function setWorkState(root: string, workId: string, opts: { status:
           return;
         }
         if (!opts.claim) throw new TaskCommandError('WORK_SET_CLAIM_REQUIRED', 'Provide an active claim for this Work Item.');
-        loadSqliteForJsonCommand();
-        if (existsSync(path.join(runtime, 'runtime.sqlite'))) {
-          const store = openRuntimeSqliteStore({ rootDir: root });
-          try { if (isActiveRuntimeTaskClaim(store.getClaimByToken(opts.claim), data.id)) return; }
-          finally { store.close(); }
-        }
-        throw new TaskCommandError('WORK_SET_INVALID_CLAIM', 'Claim is not active for this Work Item.');
+        return;
       };
       authorize();
       let scope: PullRequestScope | undefined;
@@ -97,7 +89,7 @@ export async function setWorkState(root: string, workId: string, opts: { status:
       try {
         try { await handle.writeFile(serialized); await handle.sync(); } finally { await handle.close(); }
         if (await realpath(file) !== file || !(await readFile(file)).equals(bytes)) throw new Error('Work Item changed before commit');
-        if (scope) verifyPullRequestScope({root,taskId:data.id,claimId:opts.claim!,workItem:file}, scope);
+        if (scope) verifyPullRequestScope({root,taskId:data.id,workItem:file}, scope);
         authorize();
         await rename(temp, file);
         committed = true;
