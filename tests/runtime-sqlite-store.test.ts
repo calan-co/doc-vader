@@ -20,6 +20,49 @@ async function makeRoot(): Promise<string> {
 }
 
 describe("runtime sqlite store", () => {
+  it("checks target-claim conflicts while holding the immediate transaction", async () => {
+    const root = await makeRoot();
+    const store = openRuntimeSqliteStore({ rootDir: root });
+    try {
+      const originalGetClaimByTarget = store.getClaimByTarget.bind(store);
+      const originalWithTransaction = store.withTransaction.bind(store);
+      let inTransaction = false;
+      store.withTransaction = <T>(callback: () => T): T => originalWithTransaction(() => {
+        inTransaction = true;
+        try {
+          return callback();
+        } finally {
+          inTransaction = false;
+        }
+      });
+      store.getClaimByTarget = (targetType, targetId) => {
+        expect(inTransaction).toBe(true);
+        return originalGetClaimByTarget(targetType, targetId);
+      };
+
+      expect(store.acquireRuntimeClaim({
+        schema_version: RUNTIME_SCHEMA_VERSION,
+        target_type: "task",
+        target_id: "wi-60555",
+        holder: "agent",
+        created_at: "2099-01-01T00:00:00.000Z",
+        expires_at: "2099-01-01T01:00:00.000Z",
+        entropy: "first",
+      }).outcome).toBe("acquired");
+      expect(store.acquireRuntimeClaim({
+        schema_version: RUNTIME_SCHEMA_VERSION,
+        target_type: "task",
+        target_id: "wi-60555",
+        holder: "other-agent",
+        created_at: "2099-01-01T00:00:01.000Z",
+        expires_at: "2099-01-01T01:00:01.000Z",
+        entropy: "second",
+      }).outcome).toBe("conflict");
+    } finally {
+      store.close();
+    }
+  });
+
   it("drops retired lock storage but preserves the C3 receipt and atomic claim audit", async () => {
     const root = await makeRoot();
     const runtime = path.join(root, ".doc-vader", "runtime");

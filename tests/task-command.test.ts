@@ -5551,15 +5551,34 @@ type: record
       } finally {
         manifestStore.close();
       }
+      expect(() => runCli(root, release(claimToken))).toThrow(
+        "TASK_RELEASE_RECONCILED_MANIFEST_MISMATCH",
+      );
+      execFileSync("git", ["mv", "foreign.ts", "renamed.ts"], { cwd: root });
+      execFileSync("git", ["commit", "-m", "rename historical file"], { cwd: root, stdio: "ignore" });
+      const renamedCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
       const restoredManifestStore = openRuntimeSqliteStore({ rootDir: root });
       try {
         restoredManifestStore.database
           .prepare(
-            "UPDATE historical_merge_manifests SET changed_paths = ? WHERE claim_token = ?",
+            "UPDATE historical_merge_manifests SET commit_sha = ?, changed_paths = ? WHERE claim_token = ?",
           )
-          .run(changedPaths!, claimToken);
+          .run(renamedCommit, '["renamed.ts"]', claimToken);
       } finally {
         restoredManifestStore.close();
+      }
+      expect(() => runCli(root, release(claimToken))).toThrow(
+        "TASK_RELEASE_RECONCILED_MANIFEST_MISMATCH",
+      );
+      const validManifestStore = openRuntimeSqliteStore({ rootDir: root });
+      try {
+        validManifestStore.database
+          .prepare(
+            "UPDATE historical_merge_manifests SET commit_sha = ?, changed_paths = ? WHERE claim_token = ?",
+          )
+          .run(commit, changedPaths!, claimToken);
+      } finally {
+        validManifestStore.close();
       }
 
       const unreleasedStore = openRuntimeSqliteStore({ rootDir: root });
@@ -5609,6 +5628,10 @@ type: record
         expect(JSON.parse(audit.payload)).toMatchObject({
           detail: {
             code: "x-runtime-reconciled-claim-released",
+            "x-reconciliation-manifest": {
+              commit,
+              changedPaths: [ownedFile, "foreign.ts"].sort(),
+            },
           },
         });
       } finally {

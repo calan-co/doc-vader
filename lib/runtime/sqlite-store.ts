@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -140,6 +141,23 @@ function transaction<T>(database: DatabaseSync, callback: () => T): T {
   }
 }
 
+function historicalMergePaths(rootDir: string, commit: string): string[] | undefined {
+  try {
+    const values = execFileSync("git", ["--no-replace-objects", "diff", "--name-status", "-z", "--find-renames", "--ignore-submodules=none", `${commit}^1`, commit], { cwd: rootDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0").filter(Boolean);
+    const paths: string[] = [];
+    for (let index = 0; index < values.length;) {
+      const status = values[index++]!;
+      if (status.startsWith("R") || status.startsWith("C")) return undefined;
+      const filePath = values[index++];
+      if (!filePath) return undefined;
+      paths.push(filePath);
+    }
+    return paths;
+  } catch {
+    return undefined;
+  }
+}
+
 function initialize(database: DatabaseSync): void {
   transaction(database, () => {
     database.exec("CREATE TABLE IF NOT EXISTS runtime_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL) WITHOUT ROWID;");
@@ -276,11 +294,13 @@ export class RuntimeSqliteStore {
     const entropy = seed.entropy ?? randomUUID();
     const claim: RuntimeClaim = { schema_version: seed.schema_version ?? RUNTIME_SCHEMA_VERSION, claim_token: createRuntimeClaimToken({ ...seed, schema_version: seed.schema_version ?? RUNTIME_SCHEMA_VERSION, entropy }), target_type: seed.target_type, target_id: seed.target_id, holder: seed.holder, created_at: seed.created_at, expires_at: seed.expires_at, ...(seed.metadata === undefined ? {} : { metadata: seed.metadata }) };
     const running = (): RuntimeExecutionLogEntry => ({ schema_version: claim.schema_version, claim_token: claim.claim_token, target_type: claim.target_type, target_id: claim.target_id, state: "running", reason: "started", created_at: claim.created_at, detail: { code: "x-runtime-claim-started", message: "Runtime claim acquired." } });
-    if (this.getClaimByTarget(claim.target_type, claim.target_id)) {
-      const executionLogEntry = this.insertExecutionLogEntry({ ...running(), state: "halted", reason: "conflict", detail: { code: "x-runtime-claim-conflict", message: "Runtime claim acquisition conflicted." } });
-      return { outcome: "conflict", claimToken: claim.claim_token, claim, executionLogEntry };
-    }
-    return this.withTransaction(() => ({ outcome: "acquired" as const, claimToken: claim.claim_token, claim: this.insertClaim(claim), executionLogEntry: this.insertExecutionLogEntry(running()) }));
+    return this.withTransaction(() => {
+      if (this.getClaimByTarget(claim.target_type, claim.target_id)) {
+        const executionLogEntry = this.insertExecutionLogEntry({ ...running(), state: "halted", reason: "conflict", detail: { code: "x-runtime-claim-conflict", message: "Runtime claim acquisition conflicted." } });
+        return { outcome: "conflict" as const, claimToken: claim.claim_token, claim, executionLogEntry };
+      }
+      return { outcome: "acquired" as const, claimToken: claim.claim_token, claim: this.insertClaim(claim), executionLogEntry: this.insertExecutionLogEntry(running()) };
+    });
   }
   private latestExecution(claimToken: string): RuntimeExecutionLogRecord | undefined {
     const row = this.database.prepare("SELECT * FROM execution_log WHERE claim_token = ? ORDER BY created_at DESC, id DESC LIMIT 1").get(claimToken) as Record<string, unknown> | undefined;
@@ -322,13 +342,41 @@ export class RuntimeSqliteStore {
     this.database.prepare("INSERT INTO historical_merge_manifests (claim_token, target_id, commit_sha, changed_paths, verified_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(claim_token) DO NOTHING").run(claim.claim_token, options.taskId, options.commit, canonicalJson([...new Set(options.changedPaths)].sort()), new Date().toISOString());
   }
   releaseReconciledExpiredRuntimeClaim(taskId: string, claimToken: string): RuntimeReconciledClaimReleaseResult {
-    const claim = this.getClaimByToken(claimToken);
-    if (!claim) return { outcome: "rejected", reason: "missing" };
-    if (claim.state === "active") return { outcome: "rejected", reason: "active" };
-    if (claim.target_type !== "task" || claim.target_id !== taskId) return { outcome: "rejected", reason: "foreign" };
-    const manifest = this.database.prepare("SELECT 1 FROM historical_merge_manifests WHERE claim_token = ? AND target_id = ?").get(claimToken, taskId);
-    if (!manifest) return { outcome: "rejected", reason: "manifest-mismatch" };
-    return { outcome: "released", ...this.finish(claimToken, "completed", "success", { code: "x-runtime-reconciled-claim-released", message: "Expired claim released from its verified reconciliation manifest." }) };
+    return this.withTransaction(() => {
+      const claim = this.getClaimByToken(claimToken);
+      if (!claim) return { outcome: "rejected" as const, reason: "missing" as const };
+      if (claim.state === "active") return { outcome: "rejected" as const, reason: "active" as const };
+      if (claim.target_type !== "task" || claim.target_id !== taskId) return { outcome: "rejected" as const, reason: "foreign" as const };
+      const manifest = this.verifiedHistoricalMerge(claimToken, claim);
+      if (!manifest) return { outcome: "rejected" as const, reason: "manifest-mismatch" as const };
+      const executionLogEntry = this.insertExecutionLogEntry({
+        schema_version: claim.schema_version,
+        claim_token: claim.claim_token,
+        target_type: claim.target_type,
+        target_id: claim.target_id,
+        state: "completed",
+        reason: "success",
+        created_at: new Date().toISOString(),
+        detail: {
+          code: "x-runtime-reconciled-claim-released",
+          message: "Expired claim released from its verified reconciliation manifest.",
+          "x-reconciliation-manifest": manifest,
+        },
+      });
+      this.deleteClaim(claimToken);
+      return { outcome: "released" as const, claimToken, claim, executionLogEntry };
+    });
+  }
+  private verifiedHistoricalMerge(claimToken: string, claim: RuntimeClaimRecord): { commit: string; changedPaths: string[] } | undefined {
+    if (claim.target_type !== "task") return undefined;
+    const manifest = this.database.prepare("SELECT target_id, commit_sha, changed_paths FROM historical_merge_manifests WHERE claim_token = ? AND target_id = ?").get(claimToken, claim.target_id) as Record<string, unknown> | undefined;
+    if (!manifest || typeof manifest.commit_sha !== "string" || !/^[0-9a-f]{40}$/i.test(manifest.commit_sha) || typeof manifest.changed_paths !== "string") return undefined;
+    let expected: unknown;
+    try { expected = JSON.parse(manifest.changed_paths); } catch { return undefined; }
+    if (!Array.isArray(expected) || expected.some((path) => typeof path !== "string")) return undefined;
+    const actual = historicalMergePaths(this.rootDir, manifest.commit_sha);
+    if (!actual || actual.length !== new Set(expected).size || actual.some((path) => !expected.includes(path))) return undefined;
+    return { commit: manifest.commit_sha, changedPaths: [...new Set(expected)].sort() };
   }
 }
 
