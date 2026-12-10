@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-08T06:20:18.761Z",
+  "generated_at": "2026-12-10T12:01:43.825Z",
   "options": {
-    "backlogDir": "/private/tmp/wi60551-terminal-rollback-1796707433/backlog",
-    "rootDir": "/private/tmp/wi60551-terminal-rollback-1796707433",
+    "backlogDir": "/private/tmp/dv-60541-c4-metadata/backlog",
+    "rootDir": "/private/tmp/dv-60541-c4-metadata",
     "format": "json",
     "failOn": "error",
     "schemaMap": "schemas/frontmatter/schema-map.json",
@@ -16,11 +16,11 @@
     ]
   },
   "totals": {
-    "files": 414,
+    "files": 430,
     "duplicate_ids": 2,
     "unresolved_wikilinks": 0,
     "parse_errors": 0,
-    "no_inbound_active": 118,
+    "no_inbound_active": 122,
     "schema_violations": 0
   },
   "duplicate_ids": [
@@ -737,6 +737,30 @@
       "id": "record:20261014-044753-60507",
       "status": "ready",
       "title": "Backlog scan evidence for wi-60507"
+    },
+    {
+      "file": "backlog/records/record-20261209-002811-60552.md",
+      "id": "record:20261209-002811-60552",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60552"
+    },
+    {
+      "file": "backlog/records/record-20261209-043632-60553.md",
+      "id": "record:20261209-043632-60553",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60553"
+    },
+    {
+      "file": "backlog/records/record-20261209-045029-60553.md",
+      "id": "record:20261209-045029-60553",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60553"
+    },
+    {
+      "file": "backlog/records/record-20261209-203258-60555.md",
+      "id": "record:20261209-203258-60555",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60555"
     },
     {
       "file": "backlog/records/record-wi-60285-ci-25909141012.md",
