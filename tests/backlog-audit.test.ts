@@ -241,7 +241,137 @@ describe("auditBacklog", () => {
     expect(report.options.schemaMap).toBe(schemaMapB);
   });
 
-  it("does not let archived violations block validation", async () => {
+  it("applies the most-specific path rule without auditing archived targets", async () => {
+    const root = await mkTmpDir("doc-vader-backlog-path-rules-");
+    cleanupDirs.push(root);
+    const profilePath = path.join(root, "profile.json");
+
+    await writeFile(
+      profilePath,
+      JSON.stringify(
+        {
+          backlogValidation: {
+            failOn: "warning",
+            pathRules: [
+              { path: "backlog/strict", noInboundActive: "error" },
+              { path: "backlog/strict/nested", noInboundActive: "warning" },
+            ],
+          },
+        },
+        null,
+        2,
+      ),
+    );
+    await writeFile(
+      path.join(root, "backlog", "strict", "item.md"),
+      "---\nid: strict\ntitle: Strict\nstatus: ready\n---\n",
+    );
+    await writeFile(
+      path.join(root, "backlog", "strict", "nested", "item.md"),
+      "---\nid: nested\ntitle: Nested\nstatus: ready\nlinks:\n  references: '[[archive/old-item]]'\n---\n",
+    );
+    await writeFile(
+      path.join(root, "backlog", "sibling", "item.md"),
+      "---\nid: sibling\ntitle: Sibling\nstatus: ready\n---\n",
+    );
+    await writeFile(
+      path.join(root, "backlog", "archive", "old-item.md"),
+      "---\nid: old\ntitle: Old\nstatus: closed\n---\n",
+    );
+
+    const report = await auditBacklog({
+      rootDir: root,
+      backlogDir: path.join(root, "backlog"),
+      profile: profilePath,
+    });
+
+    expect(report.no_inbound_active).toEqual([
+      expect.objectContaining({ file: "backlog/sibling/item.md" }),
+      expect.objectContaining({
+        file: "backlog/strict/item.md",
+        severity: "error",
+      }),
+      expect.objectContaining({
+        file: "backlog/strict/nested/item.md",
+        severity: "warning",
+      }),
+    ]);
+    expect(report.totals.unresolved_wikilinks).toBe(0);
+    expect(report.exit_code).toBe(1);
+  });
+
+  it("applies a root path rule to every repository-relative backlog file", async () => {
+    const root = await mkTmpDir("doc-vader-backlog-root-path-rule-");
+    cleanupDirs.push(root);
+    const profilePath = path.join(root, "profile.json");
+    await writeFile(
+      profilePath,
+      JSON.stringify({
+        backlogValidation: {
+          pathRules: [{ path: ".", noInboundActive: "error" }],
+        },
+      }),
+    );
+    await writeFile(
+      path.join(root, "backlog", "item.md"),
+      "---\nid: item\ntitle: Item\nstatus: ready\n---\n",
+    );
+
+    const report = await auditBacklog({
+      rootDir: root,
+      backlogDir: path.join(root, "backlog"),
+      profile: profilePath,
+    });
+
+    expect(report.no_inbound_active[0]).toMatchObject({ severity: "error" });
+    expect(report.exit_code).toBe(1);
+  });
+
+  it("rejects invalid path rules instead of weakening the audit", async () => {
+    const root = await mkTmpDir("doc-vader-backlog-invalid-path-rule-");
+    cleanupDirs.push(root);
+    const profilePath = path.join(root, "profile.json");
+    await writeFile(
+      profilePath,
+      JSON.stringify({
+        backlogValidation: {
+          pathRules: [{ path: "../outside", noInboundActive: "error" }],
+        },
+      }),
+    );
+
+    await expect(
+      auditBacklog({
+        rootDir: root,
+        backlogDir: path.join(root, "backlog"),
+        profile: profilePath,
+      }),
+    ).rejects.toThrow("Invalid backlog path rule");
+  });
+
+  it("rejects a non-object backlogValidation configuration", async () => {
+    const root = await mkTmpDir("doc-vader-backlog-invalid-profile-");
+    cleanupDirs.push(root);
+    const profilePath = path.join(root, "profile.json");
+    await writeFile(profilePath, JSON.stringify({ backlogValidation: "invalid" }));
+
+    await expect(
+      auditBacklog({ rootDir: root, backlogDir: path.join(root, "backlog"), profile: profilePath }),
+    ).rejects.toThrow("Invalid backlog validation profile");
+  });
+
+  it.each(["\"invalid\"", "[]"])("rejects a non-object top-level profile: %s", async (contents) => {
+    const root = await mkTmpDir("doc-vader-backlog-invalid-top-level-profile-");
+    cleanupDirs.push(root);
+    const profilePath = path.join(root, "profile.json");
+    await writeFile(profilePath, contents);
+
+    await expect(
+      auditBacklog({ rootDir: root, backlogDir: path.join(root, "backlog"), profile: profilePath }),
+    ).rejects.toThrow("Invalid backlog validation profile");
+  });
+
+  it("audits archived files when includeArchive is enabled", async () => {
     const tmp = await mkTmpDir("doc-vader-backlog-archive-policy-");
     cleanupDirs.push(tmp);
 
@@ -258,8 +388,8 @@ describe("auditBacklog", () => {
       failOn: "warning",
     });
 
-    expect(report.totals.parse_errors).toBe(0);
-    expect(report.exit_code).toBe(0);
+    expect(report.totals.parse_errors).toBe(1);
+    expect(report.exit_code).toBe(1);
   });
 
   it("resolves wikilinks to archived backlog targets even when includeArchive is false", async () => {

@@ -7,6 +7,12 @@ import path from "node:path";
 
 export type BacklogFormat = "text" | "json";
 export type BacklogFailOn = "error" | "warning";
+type FindingSeverity = BacklogFailOn;
+
+interface BacklogPathRule {
+  path: string;
+  noInboundActive: FindingSeverity;
+}
 
 export interface BacklogAuditOptions {
   backlogDir?: string;
@@ -18,6 +24,7 @@ export interface BacklogAuditOptions {
   schemaMap?: string;
   schemaMaps?: string[];
   includeArchive?: boolean;
+  pathRules?: BacklogPathRule[];
 }
 
 interface ResolvedOptions {
@@ -28,6 +35,7 @@ interface ResolvedOptions {
   schemaMap?: string;
   schemaMaps?: string[];
   includeArchive: boolean;
+  pathRules?: BacklogPathRule[];
   profile?: string;
   profiles?: string[];
 }
@@ -76,6 +84,7 @@ interface NoInboundActiveFinding {
   id: string | null;
   status: string | null;
   title: string | null;
+  severity?: FindingSeverity;
 }
 
 interface SchemaViolationFinding {
@@ -368,6 +377,7 @@ function mergeOptions(
     schemaMap: merged.schemaMap,
     schemaMaps: merged.schemaMaps,
     includeArchive: merged.includeArchive ?? false,
+    pathRules: merged.pathRules,
     profile: merged.profile,
     profiles: normalizeProfiles(merged.profiles, merged.profile),
   };
@@ -389,6 +399,66 @@ function normalizeProfiles(
   return [...new Set(merged)];
 }
 
+function resolvePathRules(
+  rawRules: unknown,
+  rootDir: string,
+): BacklogPathRule[] | undefined {
+  if (rawRules === undefined) return undefined;
+  if (!Array.isArray(rawRules))
+    throw new Error("Invalid backlog path rule: pathRules must be an array");
+
+  return rawRules.map((rawRule) => {
+    if (!rawRule || typeof rawRule !== "object" || Array.isArray(rawRule)) {
+      throw new Error("Invalid backlog path rule: each rule must be an object");
+    }
+    const rule = rawRule as Record<string, unknown>;
+    if (
+      Object.keys(rule).some(
+        (key) => key !== "path" && key !== "noInboundActive",
+      )
+    ) {
+      throw new Error("Invalid backlog path rule: unknown property");
+    }
+    if (
+      typeof rule.path !== "string" ||
+      !rule.path.trim() ||
+      path.isAbsolute(rule.path)
+    ) {
+      throw new Error(
+        "Invalid backlog path rule: path must be a non-empty relative path",
+      );
+    }
+    if (
+      rule.noInboundActive !== "warning" &&
+      rule.noInboundActive !== "error"
+    ) {
+      throw new Error(
+        "Invalid backlog path rule: noInboundActive must be warning or error",
+      );
+    }
+    const resolved = path.resolve(rootDir, rule.path);
+    const relative = path.relative(rootDir, resolved).replaceAll("\\", "/");
+    if (relative.startsWith("../") || relative === "..") {
+      throw new Error(
+        "Invalid backlog path rule: path must stay within rootDir",
+      );
+    }
+    return { path: relative, noInboundActive: rule.noInboundActive };
+  });
+}
+
+function severityForPath(
+  file: string,
+  rules: BacklogPathRule[] | undefined,
+): FindingSeverity | undefined {
+  return rules
+    ?.filter(
+      (rule) =>
+        rule.path === "" || file === rule.path || file.startsWith(`${rule.path}/`),
+    )
+    .sort((a, b) => b.path.length - a.path.length)[0]?.noInboundActive;
+}
+
 async function resolveProfile(
   profile: string | undefined,
   rootDir: string,
@@ -405,28 +475,36 @@ async function resolveProfile(
   for (const candidate of candidates) {
     try {
       await fs.access(candidate);
-      const raw = (await loadJson(candidate)) as Record<string, unknown>;
-      const profileObj =
-        (raw.backlogValidation as Record<string, unknown>) ||
-        (raw.backlog_validation as Record<string, unknown>) ||
-        raw;
-      return {
-        failOn: (profileObj.failOn as BacklogFailOn) || undefined,
-        format: (profileObj.format as BacklogFormat) || undefined,
-        schemaMap:
-          (profileObj.schemaMap as string) ||
-          (profileObj.schema_map as string) ||
-          undefined,
-        includeArchive:
-          typeof profileObj.includeArchive === "boolean"
-            ? (profileObj.includeArchive as boolean)
-            : typeof profileObj.include_archive === "boolean"
+    } catch {
+      continue;
+    }
+    const raw = await loadJson(candidate);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("Invalid backlog validation profile: profile must be an object");
+    }
+    const configured = raw.backlogValidation ?? raw.backlog_validation;
+    if (
+      configured !== undefined &&
+      (!configured || typeof configured !== "object" || Array.isArray(configured))
+    ) {
+      throw new Error("Invalid backlog validation profile: backlogValidation must be an object");
+    }
+    const profileObj = (configured as Record<string, unknown> | undefined) ?? raw;
+    return {
+      failOn: (profileObj.failOn as BacklogFailOn) || undefined,
+      format: (profileObj.format as BacklogFormat) || undefined,
+      schemaMap:
+        (profileObj.schemaMap as string) ||
+        (profileObj.schema_map as string) ||
+        undefined,
+      includeArchive:
+        typeof profileObj.includeArchive === "boolean"
+          ? (profileObj.includeArchive as boolean)
+          : typeof profileObj.include_archive === "boolean"
             ? (profileObj.include_archive as boolean)
             : undefined,
-      };
-    } catch {
-      // Continue candidates.
-    }
+      pathRules: resolvePathRules(profileObj.pathRules, rootDir),
+    };
   }
   throw new Error(`Profile not found: ${profile}`);
 }
@@ -439,16 +517,19 @@ async function resolveProfiles(
 
   let merged: Partial<BacklogAuditOptions> = {};
   const schemaMaps: string[] = [];
+  const pathRules: BacklogPathRule[] = [];
   for (const profile of profiles) {
     const resolved = await resolveProfile(profile, rootDir);
     if (resolved) {
       if (resolved.schemaMap) schemaMaps.push(resolved.schemaMap);
+      if (resolved.pathRules) pathRules.push(...resolved.pathRules);
       merged = { ...merged, ...resolved };
     }
   }
   if (schemaMaps.length > 0) {
     merged.schemaMaps = schemaMaps;
   }
+  if (pathRules.length > 0) merged.pathRules = pathRules;
   return merged;
 }
 
@@ -490,7 +571,7 @@ export function formatAuditReportText(report: BacklogAuditReport): string {
       lines.push(
         `- ${finding.file} | status=${finding.status ?? ""} | id=${
           finding.id ?? ""
-        }`,
+        }${finding.severity ? ` | severity=${finding.severity}` : ""}`,
       );
     }
   }
@@ -542,8 +623,11 @@ export async function auditBacklog(
   }
 
   for (const absFile of files) {
-    // Archived records stay link-resolvable, but never block active backlog work.
-    if (path.relative(options.backlogDir, absFile).replaceAll("\\", "/").startsWith("archive/")) continue;
+    // Archived records stay link-resolvable and are audited only when explicitly included.
+    if (
+      !options.includeArchive &&
+      path.relative(options.backlogDir, absFile).replaceAll("\\", "/").startsWith("archive/")
+    ) continue;
     const rel = path.relative(options.rootDir, absFile).replaceAll("\\", "/");
     const raw = await fs.readFile(absFile, "utf8");
     let parsed;
@@ -654,6 +738,7 @@ export async function auditBacklog(
       id: item.id,
       status: item.status,
       title: item.title,
+      severity: severityForPath(item.file, options.pathRules),
     }))
     .sort((a, b) => a.file.localeCompare(b.file));
 
@@ -792,8 +877,11 @@ export async function auditBacklog(
     unresolved.length > 0 ||
     parseErrors.length > 0 ||
     schemaViolations.length > 0 ||
-    schemaLoadErrors.length > 0;
-  const hasWarnings = duplicateIds.length > 0;
+    schemaLoadErrors.length > 0 ||
+    noInboundActive.some((finding) => finding.severity === "error");
+  const hasWarnings =
+    duplicateIds.length > 0 ||
+    noInboundActive.some((finding) => finding.severity === "warning");
 
   const exitCode =
     options.failOn === "warning"
