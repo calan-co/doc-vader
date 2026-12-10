@@ -5,8 +5,8 @@ title: Remove retired legacy runtime lock surface
 type: work-item
 subtype: task
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 priority: high
 links:
   evidence:
