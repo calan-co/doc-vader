@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { commitCanonicalWorkItem, workWriteDatabase, workWriteWorkspace } from '../lib/work/atomic-write.js';
 import matter from 'gray-matter';
 import { afterEach, expect, it } from 'vitest';
 
@@ -77,6 +78,27 @@ it('patches allowlisted metadata with a same-item claim and an opaque receipt', 
   expect(after.endsWith(body)).toBe(true);
   expect(matter(after).data).toMatchObject({ tags: ['keep', 'afk', 'metadata', 'receipt'], links: operations[2].value, metadata_receipts: [output.metadataReceipt] });
   expect(after).not.toBe(before);
+  const canonicalRoot = realpathSync(root);
+  expect(existsSync(workWriteDatabase(canonicalRoot, path.join(canonicalRoot, file)))).toBe(false);
+});
+
+it('lets independent Work Item writers proceed concurrently', async () => {
+  const root = realpathSync(project());
+  const files = ['backlog/a.md', 'backlog/b.md'].map(relative => path.join(root, relative));
+  for (const target of files) writeFileSync(target, 'before');
+  const started = Date.now();
+  await Promise.all(files.map(async (target, index) => {
+    const temp = path.join(root, `writer-${index}.tmp`);
+    writeFileSync(temp, `after-${index}`);
+    await commitCanonicalWorkItem({
+      root, file: target, expected: Buffer.from('before'), temp,
+      beforeRename: () => new Promise(resolve => setTimeout(resolve, 100)),
+      stale: () => new Error('stale'),
+    });
+  }));
+
+  expect(Date.now() - started).toBeLessThan(180);
+  expect(files.map(target => readFileSync(target, 'utf8'))).toEqual(['after-0', 'after-1']);
 });
 
 it.each(['/status', '/id', '/transition_receipts', '/completed_date'])('rejects protected path %s without changing canonical bytes', protectedPath => {
@@ -131,6 +153,24 @@ it('does not overwrite an equivalent terminal transition that races after patch 
   expect(transitioned.status).toBe(1);
   expect(transitioned.stderr).toContain('Work Item changed before transition commit');
   expect(matter(readFileSync(path.join(root, file), 'utf8')).data).toMatchObject({ status: 'running', tags: ['keep', 'afk', 'metadata'] });
+});
+
+it('rejects a precreated writer artifact without changing canonical bytes', () => {
+  const root = project();
+  const claim = activeClaim(root);
+  const canonicalRoot = realpathSync(root);
+  const workspace = workWriteWorkspace(canonicalRoot);
+  mkdirSync(workspace, { recursive: true, mode: 0o700 });
+  chmodSync(workspace, 0o755);
+  const input = path.join(root, 'patch.json');
+  writeFileSync(input, JSON.stringify([{ op: 'add', path: '/tags/-', value: 'metadata' }]));
+  const before = readFileSync(path.join(root, file));
+
+  const result = run(root, ['work', 'patch', 'wi-123', '--claim', claim, '--operations', input]);
+
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe('WORK_WRITE_UNSAFE_WORKSPACE');
+  expect(readFileSync(path.join(root, file))).toEqual(before);
 });
 
 it('does not let a crash-left path file deny a patch', () => {
