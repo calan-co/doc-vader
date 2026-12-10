@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-10T12:13:12.945Z",
+  "generated_at": "2026-12-10T12:15:40.037Z",
   "options": {
     "backlogDir": "/private/tmp/dv-60541-c4-metadata/backlog",
     "rootDir": "/private/tmp/dv-60541-c4-metadata",
@@ -20,7 +20,7 @@
     "duplicate_ids": 2,
     "unresolved_wikilinks": 0,
     "parse_errors": 0,
-    "no_inbound_active": 122,
+    "no_inbound_active": 123,
     "schema_violations": 0
   },
   "duplicate_ids": [
@@ -737,6 +737,12 @@
       "id": "record:20261014-044753-60507",
       "status": "ready",
       "title": "Backlog scan evidence for wi-60507"
+    },
+    {
+      "file": "backlog/records/record-20261205-054836-60541.md",
+      "id": "record:20261205-054836-60541",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60541"
     },
     {
       "file": "backlog/records/record-20261209-002811-60552.md",

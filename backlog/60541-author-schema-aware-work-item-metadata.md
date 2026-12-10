@@ -14,7 +14,6 @@ links:
     - '[[work-package-store-contract]]'
     - '[[60539-set-canonical-work-item-state]]'
   evidence:
-    - '[[record-20261205-054836-60541]]'
     - '[[record-wi-60541-validation-d067c2e]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/170
@@ -51,6 +50,13 @@ metadata_receipts:
     operations_sha256: 715bee070c9cc467836faaa63a964257ff69bd1f8e8fe0fb168df741fb8ea312
     paths:
       - /links/pull_requests
+  - item: wi:60541
+    at: '2026-12-10T12:15:02.728Z'
+    before_sha256: c0c28106eb74eb1edf7939333cb4980dc2e510fe2a51f9df0d15bb8c1799b5b2
+    claim_sha256: bbd6f02b9b872e177d4d547420bf59da262403a644e9846223117f2831b8f758
+    operations_sha256: 31065f58e87ec19873c602a4c76e7706f547bfba8668e5b455ea41439b4de374
+    paths:
+      - /links/evidence/0
 ---
 
 ## Goal
