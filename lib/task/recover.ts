@@ -10,7 +10,6 @@ import {
   type RuntimeExecutionHaltedReason,
 } from "../runtime/index.js";
 import {
-  runRuntimeClaimCoverageAudit,
   stringifyMarkdown,
   transitionWorkItem,
   type TransitionWorkItemResult,
@@ -20,7 +19,6 @@ import { hasRecoveryPrLink, matchesRecoveryOutput, pinRecoveryPullRequest, verif
 import { TaskCommandError } from "./errors.js";
 import { loadTaskModel } from "./model.js";
 import {
-  collectBranchDiffPaths,
   collectTaskRecoveryGitState,
   isRecoverableReadyRuntimeState,
   type GitChangedPathEntry,
@@ -55,7 +53,6 @@ export interface RecoverTaskClaimResult {
   claim?: RuntimeClaimRecord;
   executionLogEntry?: RuntimeExecutionLogRecord;
   transition?: TransitionWorkItemResult;
-  plannedInitialLockPaths?: string[];
   dirtyPaths?: GitChangedPathEntry[];
   gitState?: TaskRecoveryGitState;
   warnings?: string[];
@@ -109,29 +106,7 @@ function normalizeRecoveryWorktreeMetadata(
 
 function isRuntimeInternalPath(filePath: string): boolean {
   const normalized = filePath.replaceAll("\\", "/").replace(/^\.\/+/, "");
-  return (
-    normalized === RUNTIME_INTERNAL_PATH ||
-    normalized.startsWith(`${RUNTIME_INTERNAL_PATH}/`)
-  );
-}
-
-function asRelativeRepoPath(rootDir: string, filePath: string): string {
-  const absolutePath = path.isAbsolute(filePath)
-    ? path.resolve(filePath)
-    : path.resolve(rootDir, filePath);
-  const relativePath = path.relative(rootDir, absolutePath);
-  if (
-    relativePath.length === 0 ||
-    relativePath.startsWith("..") ||
-    path.isAbsolute(relativePath)
-  ) {
-    throw new TaskCommandError(
-      "TASK_RECOVERY_INVALID_LOCK_PATH",
-      `Task recovery lock path '${filePath}' must resolve inside the repository root.`,
-      { rootDir, filePath },
-    );
-  }
-  return relativePath.split(path.sep).join("/");
+  return normalized === RUNTIME_INTERNAL_PATH || normalized.startsWith(`${RUNTIME_INTERNAL_PATH}/`);
 }
 
 function asStringArray(value: unknown): string[] {
@@ -403,7 +378,6 @@ function assertRecoverableStatus(options: {
           liveClaimClear:
             latestExecutionLog !== undefined &&
             latestExecutionLog.claimState !== "active",
-          locksClear: (latestExecutionLog?.lockCount ?? 0) === 0,
           branchLineageKnown: gitState.branchLineageKnown,
           resumeBlockedReasons: gitState.resumeBlockedReasons,
           resumeWarnings: gitState.resumeWarnings,
@@ -513,15 +487,6 @@ export async function recoverTaskClaim(
   if (pinned && gitState.resumeBlockedReasons.length) {
     throw new TaskCommandError('WORK_PR_SCOPE_INVALID', 'Recovery checkout does not match the published source or is mid-operation.');
   }
-  // Only unlinked recovery may derive locks from default-branch history or local edits.
-  const initialLockPaths = pinned ? [] : [...new Set([
-    asRelativeRepoPath(rootDir, task.filePath),
-    ...collectBranchDiffPaths(rootDir)
-      .filter(entry => !isRuntimeInternalPath(entry))
-      .map(entry => asRelativeRepoPath(rootDir, entry)),
-    ...(recoverableReadyRuntimeState && !options.force ? [] : changedPaths.map(entry => asRelativeRepoPath(rootDir, entry.path))),
-  ])];
-
   const nextState = { rootDir, consumerConfig, id: task.id, status: 'ready', statusReason: 'recoverable' };
   const preview = () => transitionWorkItem({...nextState, dryRun: true});
   const transition = (options.dryRun || pinned) ? await preview() : undefined;
@@ -541,7 +506,6 @@ export async function recoverTaskClaim(
       taskId: task.id,
       dryRun: true,
       transition,
-      plannedInitialLockPaths: initialLockPaths,
       dirtyPaths: changedPaths,
       gitState,
       ...(gitState.resumeWarnings.length > 0
@@ -574,18 +538,15 @@ export async function recoverTaskClaim(
       "task",
       task.id,
     );
-    const claimResult = store.acquireRuntimeClaim(claimSeed, {
-      initialLockPaths,
-    });
+    const claimResult = store.acquireRuntimeClaim(claimSeed);
 
     if (claimResult.outcome !== "acquired") {
       throw new TaskCommandError(
         "TASK_RECOVERY_LOCK_CONFLICT",
-        `Task '${task.id}' recovery could not acquire the required runtime locks.`,
+        `Task '${task.id}' recovery could not acquire a runtime claim.`,
         {
           taskId: task.id,
           claimToken: claimResult.claimToken,
-          conflicts: claimResult.conflicts,
           executionLogEntry: claimResult.executionLogEntry,
         },
       );
@@ -609,7 +570,7 @@ export async function recoverTaskClaim(
         ...nextState,
         verifyBeforeWrite: pinned ? filePath => {
           if (filePath !== transition?.filePath) throw new TaskCommandError('WORK_PR_SCOPE_INVALID', 'Recovery output changed');
-          verifyPullRequestScope({...target, claimId: claimResult.claimToken}, pinned);
+          verifyPullRequestScope(target, pinned);
         } : undefined,
       });
 
@@ -619,25 +580,6 @@ export async function recoverTaskClaim(
             "TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED",
             `Task '${task.id}' recovery output changed before completion.`,
             { taskId: task.id, claimToken: claimResult.claimToken },
-          );
-        }
-      } else {
-        const legacyReady = recoverableReadyRuntimeState && !options.force;
-        const audit = legacyReady
-            ? store.auditClaimedPaths(claimResult.claimToken, [task.filePath])
-            : runRuntimeClaimCoverageAudit({
-                rootDir,
-                taskId: task.id,
-                requiredPaths: [task.filePath],
-              });
-        const auditPassed = legacyReady
-            ? audit.diagnostics.length === 0 && audit.renameDiagnostics.length === 0
-            : audit.passed;
-        if (!auditPassed) {
-          throw new TaskCommandError(
-            "TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED",
-            `Task '${task.id}' recovery failed the changed-file lock audit.`,
-            { taskId: task.id, claimToken: claimResult.claimToken, audit },
           );
         }
       }

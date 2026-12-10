@@ -13,11 +13,6 @@ import {
 } from "../backlog/configurable-rules.js";
 import { getProviderForForge } from "../backlog/provider-registry.js";
 import type { BacklogAutomationProvider } from "../backlog/provider.js";
-import {
-  openRuntimeSqliteStore,
-  type RuntimeChangedFileAuditResult,
-} from "../runtime/index.js";
-import { TaskCommandError } from "../task/errors.js";
 import { resolveCanonicalItem } from '../work/canonical-item.js';
 
 export type LinkKind = "pr" | "evidence" | "reference";
@@ -318,124 +313,6 @@ function normalizeLifecycle(value: unknown): string {
     return "";
   }
   return value.trim().toLowerCase();
-}
-
-function defaultAuditMergeTargetRef(rootDir: string): string {
-  const candidates = ["origin/HEAD", "main", "master", "HEAD"];
-  for (const candidate of candidates) {
-    try {
-      const result = execFileSync(
-        "git",
-        ["rev-parse", "--verify", "--quiet", candidate],
-        {
-          cwd: rootDir,
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-        },
-      );
-      if (typeof result === "string" && result.trim().length > 0) {
-        return candidate;
-      }
-    } catch {
-      continue;
-    }
-  }
-  return "HEAD";
-}
-
-export function runRuntimeClaimCoverageAudit(options: {
-  rootDir: string;
-  taskId: string;
-  requiredPaths: string[];
-  excludedPaths?: string[];
-  mergeTargetRef?: string;
-}): RuntimeChangedFileAuditResult {
-  const runtimeDatabasePath = path.join(
-    options.rootDir,
-    ".doc-vader",
-    "runtime",
-    "runtime.sqlite",
-  );
-  if (!existsSync(runtimeDatabasePath)) {
-    throw new TaskCommandError(
-      "TASK_RUNTIME_CLAIM_MISSING",
-      `Task '${options.taskId}' has no active runtime claim.`,
-      { taskId: options.taskId },
-    );
-  }
-
-  const store = openRuntimeSqliteStore({ rootDir: options.rootDir });
-  try {
-    const claim = store.getClaimByTarget("task", options.taskId);
-    if (!claim) {
-      throw new TaskCommandError(
-        "TASK_RUNTIME_CLAIM_MISSING",
-        `Task '${options.taskId}' has no active runtime claim.`,
-        { taskId: options.taskId },
-      );
-    }
-
-    const mergeTargetRef = options.mergeTargetRef ?? defaultAuditMergeTargetRef(options.rootDir);
-    const currentAudit = store.auditChangedFiles(claim.claim_token, {
-      mergeTargetRef,
-    });
-    const requiredAudit = store.auditClaimedPaths(
-      claim.claim_token,
-      options.requiredPaths,
-      { mergeTargetRef },
-    );
-    const excludedPaths = new Set(options.excludedPaths ?? []);
-    const diagnostics = currentAudit.diagnostics.filter(
-      (diagnostic) => !excludedPaths.has(diagnostic.path),
-    );
-    const seen = new Set(
-      diagnostics.map((diagnostic) => `${diagnostic.path}:${diagnostic.actualLockState}`),
-    );
-    for (const diagnostic of requiredAudit.diagnostics) {
-      const key = `${diagnostic.path}:${diagnostic.actualLockState}`;
-      if (!seen.has(key)) {
-        diagnostics.push(diagnostic);
-      }
-    }
-    const changedFiles = [
-      ...currentAudit.changedFiles.filter(
-        (file) => !excludedPaths.has(file.path),
-      ),
-      ...requiredAudit.changedFiles,
-    ];
-    const changedPaths = Array.from(
-      new Set([
-        ...currentAudit.changedPaths.filter(
-          (filePath) => !excludedPaths.has(filePath),
-        ),
-        ...requiredAudit.changedPaths,
-      ]),
-    );
-    const renameDiagnostics = [
-      ...currentAudit.renameDiagnostics,
-      ...requiredAudit.renameDiagnostics,
-    ];
-
-    return {
-      ...currentAudit,
-      mergeTargetRef,
-      claim,
-      changedFiles,
-      changedPaths,
-      renameDiagnostics,
-      diagnostics,
-      fresh: currentAudit.fresh && requiredAudit.fresh,
-      mergeable: currentAudit.mergeable && requiredAudit.mergeable,
-      passed:
-        (excludedPaths.size > 0
-          ? requiredAudit.diagnostics.length === 0
-          : requiredAudit.passed) &&
-        (excludedPaths.size > 0 ? diagnostics.length === 0 : currentAudit.passed) &&
-        renameDiagnostics.length === 0,
-    };
-  } finally {
-    store.close();
-  }
 }
 
 /**
@@ -1244,19 +1121,6 @@ export async function finalizeWorkItem(
   });
   if (validationErrors.length > 0) {
     throw new Error(validationErrors.join("\n"));
-  }
-
-  const runtimeAudit = runRuntimeClaimCoverageAudit({
-    rootDir,
-    taskId: options.id,
-    requiredPaths: [filePath, archivePath],
-  });
-  if (!runtimeAudit.passed) {
-    throw new TaskCommandError(
-      "WORK_ITEM_CHANGED_FILE_LOCK_AUDIT_FAILED",
-      `Cannot finalize '${options.id}' until changed-file lock coverage passes.`,
-      { id: options.id, audit: runtimeAudit },
-    );
   }
 
   document.frontmatter.status = "completed";

@@ -294,7 +294,7 @@ async function checkCompletedTransition(
     );
   }
 
-  const scope = verifyPullRequestScope({ root: rootDir, taskId: task.id, claimId, workItem: task.filePath, candidateBytes: task.bytes });
+  const scope = verifyPullRequestScope({ root: rootDir, taskId: task.id, workItem: task.filePath, candidateBytes: task.bytes });
   const canonicalConfig = '.doc-vader/backlog-consumer.json';
   let recordsDir: string;
   try {
@@ -437,7 +437,7 @@ async function applyTaskTransition(options: {
   }
 
   const verifyBeforeWrite = prScope ? (workItem: string) => {
-    verifyPullRequestScope({ root: options.rootDir, taskId: options.task.id, claimId: options.claimId, workItem }, prScope);
+    verifyPullRequestScope({ root: options.rootDir, taskId: options.task.id, workItem }, prScope);
   } : undefined;
 
   const workItem = proposed

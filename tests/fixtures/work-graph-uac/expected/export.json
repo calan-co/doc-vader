@@ -3,7 +3,7 @@
   "command": "export",
   "summary": {
     "nodeCount": 8,
-    "edgeCount": 12,
+    "edgeCount": 10,
     "diagnosticCount": 1,
     "nodeTypes": [
       {
@@ -34,10 +34,6 @@
       },
       {
         "type": "depends_on",
-        "count": 2
-      },
-      {
-        "type": "locks",
         "count": 2
       },
       {
@@ -274,60 +270,6 @@
         "rawTarget": "[[../docs/how-to/implementation-plans/work-graph-uac-review-prd.md]]",
         "resolvedTargetId": "scope:plan:work-graph-uac-review-prd",
         "relationship": "implements"
-      }
-    },
-    {
-      "id": "claim:b73b0ab8f0422f8604837b5f977c8f6c62bbadf8d8da17e2f454bcf020cbe7e2::locks::scope:wi:70001",
-      "type": "locks",
-      "authority": "formal",
-      "from": "claim:b73b0ab8f0422f8604837b5f977c8f6c62bbadf8d8da17e2f454bcf020cbe7e2",
-      "to": "scope:wi:70001",
-      "direction": "authored",
-      "source": {
-        "kind": "runtime",
-        "claimToken": "b73b0ab8f0422f8604837b5f977c8f6c62bbadf8d8da17e2f454bcf020cbe7e2"
-      },
-      "properties": {
-        "sourceKey": "scope_lock",
-        "rawTarget": "wi:70001",
-        "resolvedTargetId": "scope:wi:70001",
-        "claimToken": "b73b0ab8f0422f8604837b5f977c8f6c62bbadf8d8da17e2f454bcf020cbe7e2",
-        "scopeRef": "wi:70001",
-        "lockMode": "execute",
-        "policyName": "ExecuteLockPolicy",
-        "acquiredAt": "2099-07-01T00:00:00.000Z",
-        "updatedAt": "2099-07-01T00:00:00.000Z",
-        "lifecycleState": "active",
-        "targetType": "task",
-        "targetId": "wi-70001",
-        "claimState": "active"
-      }
-    },
-    {
-      "id": "claim:b73b0ab8f0422f8604837b5f977c8f6c62bbadf8d8da17e2f454bcf020cbe7e2::locks::scope:wi:70002",
-      "type": "locks",
-      "authority": "formal",
-      "from": "claim:b73b0ab8f0422f8604837b5f977c8f6c62bbadf8d8da17e2f454bcf020cbe7e2",
-      "to": "scope:wi:70002",
-      "direction": "authored",
-      "source": {
-        "kind": "runtime",
-        "claimToken": "b73b0ab8f0422f8604837b5f977c8f6c62bbadf8d8da17e2f454bcf020cbe7e2"
-      },
-      "properties": {
-        "sourceKey": "scope_lock",
-        "rawTarget": "wi:70002",
-        "resolvedTargetId": "scope:wi:70002",
-        "claimToken": "b73b0ab8f0422f8604837b5f977c8f6c62bbadf8d8da17e2f454bcf020cbe7e2",
-        "scopeRef": "wi:70002",
-        "lockMode": "read",
-        "policyName": "ReadLockPolicy",
-        "acquiredAt": "2099-07-01T00:05:00.000Z",
-        "updatedAt": "2099-07-01T00:05:00.000Z",
-        "lifecycleState": "active",
-        "targetType": "task",
-        "targetId": "wi-70001",
-        "claimState": "active"
       }
     },
     {

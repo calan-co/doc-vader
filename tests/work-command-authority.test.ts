@@ -243,21 +243,6 @@ tags:
               resolvedTargetId: "record:shadow",
             },
           }),
-          createInformationalEdge({
-            id: "claim:shadow::locks::scope:wi:300",
-            type: "locks",
-            from: "claim:shadow",
-            to: "scope:wi:300",
-            source: {
-              kind: "runtime",
-              claimToken: "claim:shadow",
-            },
-            properties: {
-              claimToken: "claim:shadow",
-              scopeRef: "wi:300",
-              lockMode: "execute",
-            },
-          }),
         ],
       });
 
@@ -276,12 +261,10 @@ tags:
       expect(showModel.dependencies).toEqual([]);
       expect(showModel.relationships).toBeUndefined();
       expect(showModel.records).toBeUndefined();
-      expect(showModel.activeLocks).toBeUndefined();
 
       expect(promptModel.dependencies).toEqual([]);
       expect(promptModel.relationships).toBeUndefined();
       expect(promptModel.records).toBeUndefined();
-      expect(promptModel.activeLocks).toBeUndefined();
 
       expect(readySelection.candidates.map((candidate) => candidate.id)).toEqual([
         "wi-300",

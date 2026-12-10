@@ -7,13 +7,11 @@ import {
   createRecord,
   linkWorkItem,
   loadConsumerConfig,
-  runRuntimeClaimCoverageAudit,
   type CreateRecordOptions,
   type CreateRecordResult,
 } from "../work-management/index.js";
 import { loadTaskModel } from "./model.js";
 import { openRuntimeSqliteStore } from "../runtime/index.js";
-import { canonicalizeClaimScopeRef } from "../runtime/scope-locks.js";
 import { getClaimStatus } from "./claims.js";
 import { pinnedBlob, verifyPullRequestScope, type PullRequestScope } from '../work/pull-request-scope.js';
 import { TaskCommandError } from "./errors.js";
@@ -377,21 +375,10 @@ function resolveRuntimeRecordSubjects(options: {
       return [];
     }
 
-    const subjects = new Set<string>([
+    return [
       `claim:${runtimeClaim.claim_token}`,
-      canonicalizeClaimScopeRef(
-        runtimeClaim.target_type,
-        runtimeClaim.target_id,
-      ),
-    ]);
-    for (const scopeLock of store.listScopeLocksByClaimToken(
-      options.claimToken,
-    )) {
-      if (scopeLock.lifecycle_state === "active") {
-        subjects.add(scopeLock.scope_ref);
-      }
-    }
-    return [...subjects];
+      runtimeClaim.target_id,
+    ];
   } finally {
     store.close();
   }
@@ -469,23 +456,6 @@ export async function recordTaskEvidence(options: {
   const binding = {root: rootDir, taskId: claim.taskId,
     claimId: options.claimId, workItem: workItemPreflight.filePath, newRecord: recordPreflight.filePath};
   const scope = historical ? undefined : verifyPullRequestScope(binding);
-  const runtimeAudit = historical && runRuntimeClaimCoverageAudit({
-    rootDir,
-    taskId: claim.taskId,
-    requiredPaths: [
-      path.relative(rootDir, recordPreflight.filePath).split(path.sep).join("/"),
-      workItemPreflight.filePath,
-    ],
-    excludedPaths: historical.changedFiles,
-  });
-  if (runtimeAudit && !runtimeAudit.passed) {
-    throw new TaskCommandError(
-      "TASK_RECORD_CHANGED_FILE_LOCK_AUDIT_FAILED",
-      `Task '${claim.taskId}' record coverage failed changed-file lock audit.`,
-      { claimId: options.claimId, audit: runtimeAudit },
-    );
-  }
-
   if (scope) verifyPullRequestScope(binding, scope);
   const record = await createRecord({
     rootDir,
