@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-10T19:11:15.813Z",
+  "generated_at": "2026-12-10T19:25:20.574Z",
   "options": {
     "backlogDir": "/private/tmp/dv-60541-c4-metadata/backlog",
     "rootDir": "/private/tmp/dv-60541-c4-metadata",
@@ -16,7 +16,7 @@
     ]
   },
   "totals": {
-    "files": 437,
+    "files": 438,
     "duplicate_ids": 2,
     "unresolved_wikilinks": 0,
     "parse_errors": 0,
