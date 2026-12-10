@@ -15,6 +15,7 @@ links:
     - '[[60539-set-canonical-work-item-state]]'
   evidence:
     - '[[record-wi-60541-validation-d067c2e]]'
+    - '[[record-wi-60541-validation-3549afb]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/170
 tags:
