@@ -8,6 +8,7 @@ lifecycle: active
 status: completed
 status_reason: completed
 priority: high
+completed_date: '2026-12-11'
 links:
   depends_on:
     - '[[60539-set-canonical-work-item-state]]'
@@ -107,7 +108,6 @@ metadata_receipts:
     operations_sha256: b4d40d288cbb253f09e82d8619dd3b64dbcf5155a1c9aefafe198760b30ec8da
     paths:
       - /links/evidence
-completed_date: '2026-12-11'
 ---
 
 ## Goal
