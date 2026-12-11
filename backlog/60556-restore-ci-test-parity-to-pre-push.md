@@ -13,6 +13,7 @@ links:
     - https://github.com/calan-co/doc-vader/pull/171
   evidence:
     - '[[record-wi60556-final-ca34dabe]]'
+    - '[[record-wi60556-final-restoration]]'
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
