@@ -1,12 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, existsSync } from 'node:fs';
-import { access, lstat, mkdir, open, readFile, realpath, rename, unlink } from 'node:fs/promises';
+import { access, lstat, mkdir, open, readFile, realpath, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import yaml from 'js-yaml';
-import { loadSqliteForJsonCommand } from '../runtime/sqlite-json.js';
 import { transitionTask } from '../task/transition.js';
-import { openRuntimeSqliteStore } from '../runtime/sqlite-store.js';
-import { isActiveRuntimeTaskClaim } from './pull-request-scope.js';
+import { getClaimStatus } from '../task/claims.js';
 import { TaskCommandError } from '../task/errors.js';
 import { loadSchemas } from '../work-management/frontmatter-lint.js';
 import { resolveStateVector } from '../work-management/transition-profile.js';
@@ -15,9 +13,17 @@ import { resolveCanonicalItem } from './canonical-item.js';
 import { parseDocumentFrontmatter, projectedDocumentIdentity } from './projection.js';
 import { type PullRequestScope, verifyPullRequestScope } from './pull-request-scope.js';
 import { canonicalizeWorkItemScopeRef } from './scope-ref.js';
+import { commitCanonicalWorkItem } from './atomic-write.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const schema = 'schemas/work-management/frontmatter/work-item.json';
+
+async function assertActiveTerminalClaim(claimId: string, id: string, root: string): Promise<void> {
+  const claim = await getClaimStatus(claimId, { rootDir: root });
+  const claim_sha256 = digest(claimId);
+  if (claim.state !== 'active' || !claim.taskId) throw new TaskCommandError('WORK_SET_INVALID_CLAIM', 'Provided claim is not active.', { claim_sha256, state: claim.state });
+  if (canonicalizeWorkItemScopeRef(claim.taskId) !== id) throw new TaskCommandError('WORK_SET_CLAIM_MISMATCH', 'Provided claim belongs to a different Work Item.', { claim_sha256, claimTaskId: claim.taskId, id });
+}
 
 export async function setWorkState(root: string, workId: string, opts: { status: string; reason: string; claim?: string }) {
   root = await realpath(root);
@@ -30,15 +36,9 @@ export async function setWorkState(root: string, workId: string, opts: { status:
     await mkdir(runtime).catch(error => { if (error.code !== 'EEXIST') throw error; });
     if (await realpath(runtime) !== runtime) throw new Error(`Unexpected runtime symlink: ${name}`);
   }
-  const lock = path.join(runtime, `.work-set-${digest(id)}.lock`);
-  const lease = await open(lock, 'wx', 0o600).catch(error => {
-    if (error.code === 'EEXIST') throw new TaskCommandError('WORK_SET_BUSY', 'Another writer owns the Work Item lock.', { id });
-    throw error;
-  });
   let committed = false;
   let relative: string | undefined;
   try {
-    try {
       const file = await resolveCanonicalItem(root, id);
       relative = path.relative(root, file).split(path.sep).join('/');
       const bytes = await readFile(file);
@@ -68,13 +68,7 @@ export async function setWorkState(root: string, workId: string, opts: { status:
           return;
         }
         if (!opts.claim) throw new TaskCommandError('WORK_SET_CLAIM_REQUIRED', 'Provide an active claim for this Work Item.');
-        loadSqliteForJsonCommand();
-        if (existsSync(path.join(runtime, 'runtime.sqlite'))) {
-          const store = openRuntimeSqliteStore({ rootDir: root });
-          try { if (isActiveRuntimeTaskClaim(store.getClaimByToken(opts.claim), data.id)) return; }
-          finally { store.close(); }
-        }
-        throw new TaskCommandError('WORK_SET_INVALID_CLAIM', 'Claim is not active for this Work Item.');
+        return;
       };
       authorize();
       let scope: PullRequestScope | undefined;
@@ -96,10 +90,15 @@ export async function setWorkState(root: string, workId: string, opts: { status:
       const handle = await open(temp, 'wx', (await lstat(file)).mode & 0o777);
       try {
         try { await handle.writeFile(serialized); await handle.sync(); } finally { await handle.close(); }
-        if (await realpath(file) !== file || !(await readFile(file)).equals(bytes)) throw new Error('Work Item changed before commit');
-        if (scope) verifyPullRequestScope({root,taskId:data.id,claimId:opts.claim!,workItem:file}, scope);
-        authorize();
-        await rename(temp, file);
+        await commitCanonicalWorkItem({
+          root, file, expected: bytes, temp,
+          beforeRename: async () => {
+            if (scope) verifyPullRequestScope({root,taskId:data.id,workItem:file}, scope);
+            if (terminal) await assertActiveTerminalClaim(opts.claim!, id, root);
+            authorize();
+          },
+          stale: () => new TaskCommandError('WORK_SET_STALE', 'Work Item changed before commit.', { id }),
+        });
         committed = true;
       } finally { if (!committed) await unlink(temp); }
       if (process.platform !== 'win32') {
@@ -108,9 +107,6 @@ export async function setWorkState(root: string, workId: string, opts: { status:
       }
       if (!(await readFile(file)).equals(Buffer.from(serialized))) throw new Error('Canonical bytes differ after rename');
       return { id: data.id, path: relative, outcome: 'verified', receipt };
-    } finally {
-      try { await lease.close(); } finally { await unlink(lock); }
-    }
   } catch (error) {
     if (committed) throw new TaskCommandError('WORK_SET_COMMITTED_UNVERIFIED', 'Rename committed; inspect the canonical item before retrying.', { id, path: relative, committed: true, cause: String(error) });
     throw error;

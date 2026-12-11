@@ -10,17 +10,12 @@ import { fileURLToPath } from "node:url";
 import {
   openRuntimeSqliteStore,
   getRuntimeClaimDefaultTtlMilliseconds,
-  type RuntimeChangedFileAuditResult,
   type RuntimeClaimCleanupConflictDetail,
   type RuntimeClaimCleanupResult,
   type RuntimeClaimRecord,
   type RuntimeExecutionHaltDetail,
   type RuntimeExecutionHaltedReason,
   type RuntimeExecutionTerminalResult,
-  type RuntimeLockConflictDetail,
-  type RuntimeLockRemovalResult,
-  type RuntimeLockRecord,
-  type RuntimeLockStatusResult,
   type RuntimeSqliteStore,
 } from "../lib/runtime/index.js";
 
@@ -77,6 +72,7 @@ import {
 import { main as runStatusReasonCompatibility } from "../lib/work-management/status-reason-compatibility.js";
 import { registerInitCommand } from "../lib/init/command.js";
 import { loadSqliteForJsonCommand } from '../lib/runtime/sqlite-json.js';
+import { patchWorkMetadata } from "../lib/work/patch-metadata.js";
 import { setWorkState } from "../lib/work/set-state.js";
 import { createDocument } from "../lib/template/create.js";
 import {
@@ -259,7 +255,6 @@ const WORK_GRAPH_EDGE_TYPES = [
   "depends_on",
   "belongs_to",
   "implements",
-  "locks",
   "records",
   "references",
 ] as const satisfies readonly WorkGraphEdgeType[];
@@ -725,8 +720,7 @@ async function recoverTaskIfSafelyRecoverable(
   if (
     latestExecutionLog?.state !== "running" ||
     latestExecutionLog.reason !== "started" ||
-    latestExecutionLog.claimState === "active" ||
-    (latestExecutionLog.lockCount ?? 0) !== 0
+    latestExecutionLog.claimState === "active"
   ) {
     return task;
   }
@@ -770,15 +764,9 @@ function formatRuntimeRecoveryText(result: {
   dryRun?: boolean;
   warnings?: string[];
   checkpoint?: { filePath: string; mode: string };
-  plannedInitialLockPaths?: string[];
   plannedCheckpoint?: { mode: string; directory: string };
 }): string {
   if (result.dryRun) {
-    const lockText =
-      result.plannedInitialLockPaths &&
-      result.plannedInitialLockPaths.length > 0
-        ? ` locks=${result.plannedInitialLockPaths.join(",")}`
-        : "";
     const checkpointText = result.plannedCheckpoint
       ? ` checkpoint=${result.plannedCheckpoint.mode}:${result.plannedCheckpoint.directory}`
       : "";
@@ -786,7 +774,7 @@ function formatRuntimeRecoveryText(result: {
       result.warnings && result.warnings.length > 0
         ? ` warnings=${result.warnings.join(",")}`
         : "";
-    return `dry-run recovered ${result.taskId}${lockText}${checkpointText}${warningText}`;
+    return `dry-run recovered ${result.taskId}${checkpointText}${warningText}`;
   }
   const checkpointText = result.checkpoint
     ? ` checkpoint=${result.checkpoint.mode}:${result.checkpoint.filePath}`
@@ -924,16 +912,10 @@ async function runClaimHaltedRelease(
   const rootDir = runtimeRootDir();
   const store = claimExecutionStore(rootDir);
   try {
-    const audit = store.auditChangedFiles(claimToken, {});
-    const halted = haltClaimExecution(store, claimToken, {
+      const halted = haltClaimExecution(store, claimToken, {
       reason: opts.reason,
       code: opts.code,
       message: opts.message,
-      dirtyPaths: audit.changedPaths,
-      unlockedPaths: audit.diagnostics
-        .filter((diagnostic) => diagnostic.actualLockState !== "owned")
-        .map((diagnostic) => diagnostic.path),
-      audit,
     });
 
     if (
@@ -1082,8 +1064,6 @@ function buildHaltDetail(options: {
   code: string;
   message?: string;
   dirtyPaths?: string[];
-  unlockedPaths?: string[];
-  audit?: RuntimeChangedFileAuditResult;
 }): RuntimeExecutionHaltDetail {
   return {
     code: options.code,
@@ -1091,37 +1071,7 @@ function buildHaltDetail(options: {
     ...(options.dirtyPaths && options.dirtyPaths.length > 0
       ? { "x-dirty-paths": options.dirtyPaths }
       : {}),
-    ...(options.unlockedPaths && options.unlockedPaths.length > 0
-      ? { "x-unlocked-paths": options.unlockedPaths }
-      : {}),
-    ...(options.audit
-      ? {
-          "x-changed-file-audit": {
-            claimToken: options.audit.claimToken,
-            mergeTargetRef: options.audit.mergeTargetRef,
-            fresh: options.audit.fresh,
-            mergeable: options.audit.mergeable,
-            passed: options.audit.passed,
-            changedPaths: options.audit.changedPaths,
-            diagnostics: options.audit.diagnostics,
-            renameDiagnostics: options.audit.renameDiagnostics,
-          },
-        }
-      : {}),
   };
-}
-
-function selectUnlockedPaths(
-  claimToken: string,
-  changedPaths: string[],
-  locks: readonly RuntimeLockRecord[],
-): string[] {
-  return changedPaths.filter(
-    (changedPath) =>
-      !locks.some(
-        (lock) => lock.claim_token === claimToken && lock.path === changedPath,
-      ),
-  );
 }
 
 function haltClaimExecution(
@@ -1132,8 +1082,6 @@ function haltClaimExecution(
     code: string;
     message?: string;
     dirtyPaths?: string[];
-    unlockedPaths?: string[];
-    audit?: RuntimeChangedFileAuditResult;
   },
 ): ReturnType<RuntimeSqliteStore["haltRuntimeExecution"]> {
   return store.haltRuntimeExecution(claimToken, {
@@ -1415,44 +1363,6 @@ function withClaimExecutionStore<T>(
   } finally {
     store.close();
   }
-}
-
-function formatRuntimeLockStatusText(result: RuntimeLockStatusResult): string {
-  if (result.state === "missing") {
-    return `missing ${result.claimToken}`;
-  }
-  if (result.locks.length === 0) {
-    return `${result.claimToken} ${result.state} (no locks)`;
-  }
-  return result.locks
-    .map((lock) => `${lock.state} ${lock.path} ${lock.key}`)
-    .join("\n");
-}
-
-function formatRuntimeLockAcquisitionConflictText(
-  conflicts: RuntimeLockConflictDetail[],
-): string {
-  return conflicts
-    .map(
-      (conflict) =>
-        `${conflict.path}: ${conflict.owner.claim_token} (${conflict.owner.target_id})`,
-    )
-    .join("\n");
-}
-
-function formatRuntimeLockRemovalText(
-  result: RuntimeLockRemovalResult,
-): string {
-  if (result.outcome === "removed") {
-    return result.removed.length > 0
-      ? result.removed.map((lock) => `removed ${lock.path}`).join("\n")
-      : `removed ${result.claimToken} (no locks)`;
-  }
-  return result.conflicts
-    .map(
-      (conflict) => `${conflict.reason} ${conflict.path} ${conflict.message}`,
-    )
-    .join("\n");
 }
 
 function formatRuntimeClaimCleanupConflictText(
@@ -2433,113 +2343,23 @@ program.hook('preSubcommand', (parent, selected) => {
       ), true);
     }
   });
-});
-
-// --- DOMAIN: lock ---
-const lock = program.command("lock").description("Runtime file lock commands");
-
-lock
-  .command("create")
-  .description("Acquire claim-owned file locks")
-  .requiredOption("--claim <claim-token>", "Active runtime claim token")
-  .argument("<paths...>", "Paths to lock")
-  .option("--json", "Emit machine-readable JSON")
-  .action(
-    async (
-      paths: string[],
-      opts: {
-        claim: string;
-        json?: boolean;
-      },
-    ) => {
-      const store = runtimeStore();
-      try {
-        const result = store.acquireRuntimeLocks(opts.claim, paths);
-        if (opts.json) {
-          printTaskJson(result);
-          if (result.outcome === "conflict") {
-            process.exit(1);
-          }
-        } else if (result.outcome === "acquired") {
-          console.log(
-            result.locks
-              .map((lockRecord) => `locked ${lockRecord.path}`)
-              .join("\n"),
-          );
-        } else {
-          console.error(
-            formatRuntimeLockAcquisitionConflictText(result.conflicts),
-          );
-          process.exit(1);
-        }
-      } catch (error) {
-        failTaskCommand(error, opts.json);
-      } finally {
-        store.close();
-      }
-    },
-  );
-
-lock
-  .command("rm")
-  .description("Release claim-owned file locks")
-  .requiredOption("--claim <claim-token>", "Active runtime claim token")
-  .argument("<paths...>", "Paths to unlock")
-  .option("--json", "Emit machine-readable JSON")
-  .action(
-    async (
-      paths: string[],
-      opts: {
-        claim: string;
-        json?: boolean;
-      },
-    ) => {
-      const store = runtimeStore();
-      try {
-        const result = store.removeRuntimeLocks(opts.claim, paths);
-        if (opts.json) {
-          printTaskJson(result);
-          if (result.outcome === "conflict") {
-            process.exit(1);
-          }
-        } else if (result.outcome === "removed") {
-          console.log(
-            result.removed
-              .map((lockRecord) => `released ${lockRecord.path}`)
-              .join("\n"),
-          );
-        } else {
-          console.error(formatRuntimeLockRemovalText(result));
-          process.exit(1);
-        }
-      } catch (error) {
-        failTaskCommand(error, opts.json);
-      } finally {
-        store.close();
-      }
-    },
-  );
-
-lock
-  .command("status")
-  .description("Show the current locks for a claim")
-  .requiredOption("--claim <claim-token>", "Active runtime claim token")
-  .option("--json", "Emit machine-readable JSON")
-  .action(async (opts: { claim: string; json?: boolean }) => {
-    const store = runtimeStore();
+  workCommand.command("patch <work-id>")
+  .configureOutput({ outputError: (message, write) => write(JSON.stringify({ error: { code: 'WORK_PATCH_INVALID_ARGUMENT', message: message.trim() } }) + '\n') })
+  .description("Atomically patch allowlisted Work Item metadata under an active claim")
+  .requiredOption("--claim <token>", "Active claim for this Work Item")
+  .requiredOption("--operations <path>", "JSON file containing RFC6901 add, replace, or remove operations")
+  .action(async (id, opts) => {
     try {
-      const result = store.getLockStatus(opts.claim);
-      if (opts.json) {
-        printTaskJson(result);
-      } else {
-        console.log(formatRuntimeLockStatusText(result));
-      }
+      loadSqliteForJsonCommand();
+      const operations = JSON.parse(await fs.readFile(opts.operations, "utf8"));
+      printTaskJson(await patchWorkMetadata(resolveGitRoot(), id, { claim: opts.claim, operations }));
     } catch (error) {
-      failTaskCommand(error, opts.json);
-    } finally {
-      store.close();
+      failTaskCommand(error instanceof TaskCommandError ? error : new TaskCommandError(
+        "WORK_PATCH_FAILED", error instanceof Error ? error.message : String(error),
+      ), true);
     }
   });
+});
 
 // --- DOMAIN: frontmatter ---
 const frontmatter = program

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import {
@@ -10,12 +9,7 @@ import {
   ingestEvent,
   finalizeWorkItem,
   transitionWorkItem,
-  runRuntimeClaimCoverageAudit,
 } from "../lib/work-management/index.js";
-import {
-  openRuntimeSqliteStore,
-  RUNTIME_SCHEMA_VERSION,
-} from "../lib/runtime/sqlite-store.js";
 import { GitHubBacklogAutomationProvider } from "../lib/backlog/providers/github.js";
 import { withTestStageTiming } from "./helpers/test-stage-timing.js";
 
@@ -34,37 +28,6 @@ async function createTempRepo(): Promise<string> {
 async function writeMarkdown(filePath: string, content: string): Promise<void> {
   await mkdir(path.dirname(filePath), { recursive: true });
   await writeFile(filePath, content, "utf8");
-}
-
-function acquireRuntimeClaim(
-  rootDir: string,
-  taskId: string,
-  lockPaths: string[],
-): void {
-  const store = withTestStageTiming("sqlite", () =>
-    openRuntimeSqliteStore({ rootDir }),
-  );
-  try {
-    const createdAt = new Date();
-    const expiresAt = new Date(createdAt.getTime() + 60 * 60 * 1000);
-    const acquisition = store.acquireRuntimeClaim(
-      {
-        schema_version: RUNTIME_SCHEMA_VERSION,
-        target_type: "task",
-        target_id: taskId,
-        holder: "agent-a",
-        created_at: createdAt.toISOString(),
-        expires_at: expiresAt.toISOString(),
-        entropy: randomUUID(),
-      },
-      { initialLockPaths: lockPaths },
-    );
-    if (acquisition.outcome !== "acquired") {
-      throw new Error(`Expected runtime claim acquisition for ${taskId}.`);
-    }
-  } finally {
-    store.close();
-  }
 }
 
 afterEach(async () => {
@@ -1028,7 +991,7 @@ links:
     ).rejects.toThrow(/Expected completed/i);
   });
 
-  it("finalizes a ready work item when runtime locks cover the write paths", async () => {
+  it("finalizes a ready work item", async () => {
     const rootDir = await createTempRepo();
     const originalFetch = globalThis.fetch;
     globalThis.fetch = vi.fn().mockResolvedValue({
@@ -1070,11 +1033,6 @@ links:
 - Validate the change.
 `,
     );
-    acquireRuntimeClaim(rootDir, "work-item:sample", [
-      path.join(rootDir, "backlog", "active", "work-item-sample.md"),
-      path.join(rootDir, "backlog", "archive", "work-item-sample.md"),
-    ]);
-
     try {
       await expect(
         finalizeWorkItem({
@@ -1096,39 +1054,3 @@ links:
     }
   });
 });
-
-
-it("audits against the remote default while retaining unlocked-path enforcement and local fallback", async () => {
-  const root = await createTempRepo();
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
-  git("init", "-b", "main");
-  git("config", "user.email", "test@example.com");
-  git("config", "user.name", "Test Agent");
-  await writeFile(path.join(root, ".gitignore"), ".doc-vader/\n");
-  git("add", ".");
-  git("commit", "-m", "baseline");
-  git("switch", "-c", "staging");
-  await writeFile(path.join(root, "already-integrated.ts"), "export const baseline = true;\n");
-  git("add", ".");
-  git("commit", "-m", "already integrated on staging");
-  git("update-ref", "refs/remotes/origin/staging", "HEAD");
-  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/staging");
-  git("switch", "-c", "feature");
-  await writeFile(path.join(root, "owned.ts"), "export const feature = true;\n");
-  git("add", ".");
-  git("commit", "-m", "feature");
-  acquireRuntimeClaim(root, "wi-audit-base", ["owned.ts"]);
-  const options = { rootDir: root, taskId: "wi-audit-base", requiredPaths: ["owned.ts"] };
-  expect(runRuntimeClaimCoverageAudit(options)).toMatchObject({ mergeTargetRef: "origin/HEAD", passed: true });
-  expect(runRuntimeClaimCoverageAudit({ ...options, mergeTargetRef: "main" })).toMatchObject({ mergeTargetRef: "main", passed: false });
-
-  await writeFile(path.join(root, "unlocked.ts"), "unowned change\n");
-  const unowned = runRuntimeClaimCoverageAudit(options);
-  expect(unowned.passed).toBe(false);
-  expect(unowned.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ path: "unlocked.ts", actualLockState: "missing" })]));
-
-  git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
-  const fallback = runRuntimeClaimCoverageAudit(options);
-  expect(fallback).toMatchObject({ mergeTargetRef: "main", passed: false });
-  expect(fallback.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ path: "already-integrated.ts", actualLockState: "missing" })]));
-}, 15_000);

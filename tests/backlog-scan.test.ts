@@ -21,7 +21,7 @@ function mkConsumerConfig(automation: Record<string, unknown> = {}) {
   writeBacklogConsumerConfig(testDir, automation);
 }
 
-function acquireArchiveClaim(taskId: string, lockPaths: string[]): void {
+function acquireArchiveClaim(taskId: string, ..._unusedPaths: unknown[]): void {
   const store = openRuntimeSqliteStore({ rootDir: testDir });
   try {
     const createdAt = new Date();
@@ -36,7 +36,6 @@ function acquireArchiveClaim(taskId: string, lockPaths: string[]): void {
         expires_at: expiresAt.toISOString(),
         entropy: `entropy-${taskId}`,
       },
-      { initialLockPaths: lockPaths },
     );
     if (acquisition.outcome !== "acquired") {
       throw new Error(`Expected runtime claim acquisition for ${taskId}.`);

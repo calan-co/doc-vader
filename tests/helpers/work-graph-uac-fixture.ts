@@ -32,7 +32,6 @@ const claimSeed: RuntimeClaimAcquisitionSeed = {
 };
 const claimTouchedAt = "2099-07-01T00:05:00.000Z";
 const claimExpiresAt = "2099-07-01T04:05:00.000Z";
-const readLockAcquiredAt = "2099-07-01T00:05:00.000Z";
 const claimToken = createRuntimeClaimToken({
   schema_version: claimSeed.schema_version ?? RUNTIME_SCHEMA_VERSION,
   target_type: claimSeed.target_type,
@@ -49,20 +48,9 @@ export async function stageWorkGraphUacFixture(rootDir: string): Promise<void> {
 
   const store = openRuntimeSqliteStore({ rootDir });
   try {
-    const acquisition = store.acquireRuntimeClaim(claimSeed, {
-      initialLockPaths: [],
-    });
+    const acquisition = store.acquireRuntimeClaim(claimSeed);
     if (acquisition.outcome !== "acquired") {
       throw new Error("Expected deterministic UAC fixture claim acquisition.");
-    }
-    const lockResult = store.acquireRuntimeScopeLocks(acquisition.claimToken, [
-      {
-        scopeRef: "wi:70002",
-        lockMode: "read",
-      },
-    ]);
-    if (lockResult.outcome !== "acquired") {
-      throw new Error("Expected deterministic UAC fixture scope locks.");
     }
   } finally {
     store.close();
@@ -83,13 +71,6 @@ export async function stageWorkGraphUacFixture(rootDir: string): Promise<void> {
           WHERE claim_token = ?`,
       )
       .run(claimExpiresAt, claimTouchedAt, claimToken);
-    database
-      .prepare(
-        `UPDATE claim_scope_locks
-            SET acquired_at = ?, updated_at = ?, writer_generation = ?
-          WHERE claim_token = ? AND scope_ref = ? AND lock_mode = 'read'`,
-      )
-      .run(readLockAcquiredAt, readLockAcquiredAt, "c3:fixture", claimToken, "wi:70002");
   } finally {
     database.close();
   }

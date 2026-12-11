@@ -10,7 +10,6 @@ import {
 import {
   openRuntimeSqliteStore,
   type RuntimeClaimRecord,
-  type RuntimeScopeLockRecord,
 } from "../runtime/index.js";
 import {
   composeTaskRuntimeReadiness,
@@ -111,7 +110,7 @@ export type DerivedReadinessFindingReasonCode =
   | "runtime_execution_not_ready";
 
 export interface DerivedReadinessFindingEvidence {
-  kind: "work-item" | "claim" | "scope-lock" | "execution-log" | "governance";
+  kind: "work-item" | "claim" | "execution-log" | "governance";
   ref: string;
   details?: Record<string, unknown>;
 }
@@ -170,7 +169,6 @@ function isBacklogSubtree(
 
 interface TaskRuntimeClaimSnapshot {
   claim: RuntimeClaimRecord;
-  scopeLocks: RuntimeScopeLockRecord[];
 }
 
 function toPosixPath(value: string): string {
@@ -208,10 +206,7 @@ async function loadTaskRuntimeClaimSnapshots(options: {
       if (!claim) {
         continue;
       }
-      snapshots.set(taskId, {
-        claim,
-        scopeLocks: store.listScopeLocksByClaimToken(claim.claim_token),
-      });
+      snapshots.set(taskId, { claim });
     }
     return snapshots;
   } finally {
@@ -471,19 +466,8 @@ function projectDerivedReadinessFindings(options: {
             claimToken: options.runtimeClaim.claim.claim_token,
             holder: options.runtimeClaim.claim.holder,
             expiresAt: options.runtimeClaim.claim.expires_at,
-            lockCount: options.runtimeClaim.scopeLocks.length,
           },
         },
-        ...options.runtimeClaim.scopeLocks.map((lock) => ({
-          kind: "scope-lock" as const,
-          ref: lock.scope_ref,
-          details: {
-            claimToken: lock.claim_token,
-            lockMode: lock.lock_mode,
-            lifecycleState: lock.lifecycle_state,
-            policyName: lock.policy_name,
-          },
-        })),
       ],
     });
   }
@@ -525,9 +509,6 @@ function projectDerivedReadinessFindings(options: {
             readyPermitting: options.runtime.latestExecutionLog.readyPermitting,
             ...(options.runtime.latestExecutionLog.claimState
               ? { claimState: options.runtime.latestExecutionLog.claimState }
-              : {}),
-            ...(options.runtime.latestExecutionLog.lockCount !== undefined
-              ? { lockCount: options.runtime.latestExecutionLog.lockCount }
               : {}),
           },
         },

@@ -34,13 +34,11 @@ Implement `{{ title }}` from `{{ filePath }}` using the canonical `dv work` comm
 
 ## Execution Flow
 
-1. Claim this work item before execution with `dv work claim <task-id> --holder <holder> --json`, then use the returned claim token for every subsequent runtime command.
-2. Acquire file ownership lazily with `dv lock create --claim <claim-token> <path...>` before mutating any non-Doc-Vader file.
-3. Clean up only unmodified resources with `dv lock rm --claim <claim-token> <path...>` after confirming the files were not changed by your branch.
-4. Let lifecycle commands enforce changed-file lock audits before record or completion; do not treat Git hooks or prompt instructions as deterministic enforcement.
-5. Route unrecoverable lock conflicts to `dv claim release <claim-token> --outcome conflict`.
-6. If the work item is blocked after a non-success release, recover it with `dv work recover <task-id>`.
-7. Keep successful claim release behind the existing validation and evidence gates.
+1. Claim this work item before execution with `dv work claim <task-id> --holder <holder> --json`, then use the returned claim token for lifecycle and evidence commands.
+2. Let lifecycle commands enforce their validation and evidence gates; do not treat Git hooks or prompt instructions as deterministic enforcement.
+3. Route unrecoverable claim conflicts to `dv claim release <claim-token> --outcome conflict`.
+4. If the work item is blocked after a non-success release, recover it with `dv work recover <task-id>`.
+5. Keep successful claim release behind the existing validation and evidence gates.
 
 ## Source Context
 

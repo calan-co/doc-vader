@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import * as fsSync from "node:fs";
 import path from "node:path";
-import { runRuntimeClaimCoverageAudit } from "../work-management/index.js";
 import {
   openRuntimeSqliteStore,
   type RuntimeClaimRecord,
@@ -513,7 +512,6 @@ export async function releaseClaim(
         ? runtimeStore.getClaimByTarget("task", claim.taskId)
         : undefined;
       if (runtimeClaim) {
-        runtimeStore.deleteLocksByClaimToken(runtimeClaim.claim_token);
         runtimeStore.deleteClaim(runtimeClaim.claim_token);
       }
     } finally {
@@ -724,36 +722,6 @@ export async function recoverClaim(
           "TASK_RECOVERY_UNSAFE_ADOPT",
           "Refusing to adopt a claim that is not classified as adopt_recommended.",
           { claimId, classification: report.classification, reasons: report.reasons },
-        );
-      }
-      const runtimeAudit =
-        claim.taskId &&
-        (() => {
-          try {
-            return runRuntimeClaimCoverageAudit({
-              rootDir,
-              taskId: claim.taskId,
-              requiredPaths: [],
-            });
-          } catch (error) {
-            if (
-              error instanceof TaskCommandError &&
-              error.code === "TASK_RUNTIME_CLAIM_MISSING"
-            ) {
-              return undefined;
-            }
-            throw error;
-          }
-        })();
-      if (runtimeAudit && !runtimeAudit.passed) {
-        throw new TaskCommandError(
-          "TASK_RECOVERY_CHANGED_FILE_LOCK_AUDIT_FAILED",
-          `Claim '${claimId}' cannot be adopted until changed-file lock coverage passes.`,
-          {
-            claimId,
-            taskId: claim.taskId,
-            audit: runtimeAudit,
-          },
         );
       }
       const ttlMinutes = options.ttlMinutes ?? DEFAULT_TTL_MINUTES;

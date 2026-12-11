@@ -234,7 +234,6 @@ export function isRecoverableReadyRuntimeState(options: {
     latestExecutionLog !== undefined &&
     latestExecutionLog.readyPermitting === false &&
     latestExecutionLog.claimState !== "active" &&
-    (latestExecutionLog.lockCount ?? 0) === 0 &&
     options.gitState.resumeBlockedReasons.length === 0 &&
     (options.allowUncertainLineage || options.gitState.resumeWarnings.length === 0)
   );

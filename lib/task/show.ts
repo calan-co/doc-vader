@@ -18,16 +18,9 @@ export interface TaskShowRecordRelationship {
   target: string;
 }
 
-export interface TaskShowActiveLock {
-  claimToken: string;
-  scopeRef: string;
-  lockMode: string;
-}
-
 export interface TaskShowModel extends CanonicalTaskModel {
   relationships?: TaskShowRelationship[];
   records?: TaskShowRecordRelationship[];
-  activeLocks?: TaskShowActiveLock[];
 }
 
 export interface LoadTaskShowOptions {
@@ -82,20 +75,6 @@ function isTaskShowRelationshipEdgeType(
   return type === "belongs_to" || type === "implements";
 }
 
-function toActiveLock(edge: WorkGraphEdge): TaskShowActiveLock | null {
-  const claimToken = asString(edge.properties.claimToken);
-  const scopeRef = asString(edge.properties.scopeRef);
-  const lockMode = asString(edge.properties.lockMode);
-  if (!claimToken || !scopeRef || !lockMode) {
-    return null;
-  }
-  return {
-    claimToken,
-    scopeRef,
-    lockMode,
-  };
-}
-
 function stableUniqueByTypeAndTarget<T extends { type: string; target: string }>(
   values: T[],
 ): T[] {
@@ -106,22 +85,6 @@ function stableUniqueByTypeAndTarget<T extends { type: string; target: string }>
   return [...unique.values()].sort(
     (left, right) =>
       left.type.localeCompare(right.type) || left.target.localeCompare(right.target),
-  );
-}
-
-function stableUniqueLocks(values: TaskShowActiveLock[]): TaskShowActiveLock[] {
-  const unique = new Map<string, TaskShowActiveLock>();
-  for (const value of values) {
-    unique.set(
-      `${value.claimToken}\u0000${value.scopeRef}\u0000${value.lockMode}`,
-      value,
-    );
-  }
-  return [...unique.values()].sort(
-    (left, right) =>
-      left.claimToken.localeCompare(right.claimToken) ||
-      left.scopeRef.localeCompare(right.scopeRef) ||
-      left.lockMode.localeCompare(right.lockMode),
   );
 }
 
@@ -175,19 +138,11 @@ export async function loadTaskShowModel(
         target: displayTarget(edge, edge.from),
       })),
   );
-  const activeLocks = stableUniqueLocks(
-    formalScopeIncomingEdges
-      .filter((edge) => edge.type === "locks")
-      .map(toActiveLock)
-      .filter((entry): entry is TaskShowActiveLock => entry !== null),
-  );
-
   return {
     ...task,
     dependencies,
     ...(relationships.length > 0 ? { relationships } : {}),
     ...(records.length > 0 ? { records } : {}),
-    ...(activeLocks.length > 0 ? { activeLocks } : {}),
   };
 }
 

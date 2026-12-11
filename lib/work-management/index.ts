@@ -13,12 +13,8 @@ import {
 } from "../backlog/configurable-rules.js";
 import { getProviderForForge } from "../backlog/provider-registry.js";
 import type { BacklogAutomationProvider } from "../backlog/provider.js";
-import {
-  openRuntimeSqliteStore,
-  type RuntimeChangedFileAuditResult,
-} from "../runtime/index.js";
-import { TaskCommandError } from "../task/errors.js";
 import { resolveCanonicalItem } from '../work/canonical-item.js';
+import { commitCanonicalWorkItem } from '../work/atomic-write.js';
 
 export type LinkKind = "pr" | "evidence" | "reference";
 export type ForgeProvider = "github" | "gitlab" | "bitbucket" | "subversion";
@@ -318,124 +314,6 @@ function normalizeLifecycle(value: unknown): string {
     return "";
   }
   return value.trim().toLowerCase();
-}
-
-function defaultAuditMergeTargetRef(rootDir: string): string {
-  const candidates = ["origin/HEAD", "main", "master", "HEAD"];
-  for (const candidate of candidates) {
-    try {
-      const result = execFileSync(
-        "git",
-        ["rev-parse", "--verify", "--quiet", candidate],
-        {
-          cwd: rootDir,
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-        },
-      );
-      if (typeof result === "string" && result.trim().length > 0) {
-        return candidate;
-      }
-    } catch {
-      continue;
-    }
-  }
-  return "HEAD";
-}
-
-export function runRuntimeClaimCoverageAudit(options: {
-  rootDir: string;
-  taskId: string;
-  requiredPaths: string[];
-  excludedPaths?: string[];
-  mergeTargetRef?: string;
-}): RuntimeChangedFileAuditResult {
-  const runtimeDatabasePath = path.join(
-    options.rootDir,
-    ".doc-vader",
-    "runtime",
-    "runtime.sqlite",
-  );
-  if (!existsSync(runtimeDatabasePath)) {
-    throw new TaskCommandError(
-      "TASK_RUNTIME_CLAIM_MISSING",
-      `Task '${options.taskId}' has no active runtime claim.`,
-      { taskId: options.taskId },
-    );
-  }
-
-  const store = openRuntimeSqliteStore({ rootDir: options.rootDir });
-  try {
-    const claim = store.getClaimByTarget("task", options.taskId);
-    if (!claim) {
-      throw new TaskCommandError(
-        "TASK_RUNTIME_CLAIM_MISSING",
-        `Task '${options.taskId}' has no active runtime claim.`,
-        { taskId: options.taskId },
-      );
-    }
-
-    const mergeTargetRef = options.mergeTargetRef ?? defaultAuditMergeTargetRef(options.rootDir);
-    const currentAudit = store.auditChangedFiles(claim.claim_token, {
-      mergeTargetRef,
-    });
-    const requiredAudit = store.auditClaimedPaths(
-      claim.claim_token,
-      options.requiredPaths,
-      { mergeTargetRef },
-    );
-    const excludedPaths = new Set(options.excludedPaths ?? []);
-    const diagnostics = currentAudit.diagnostics.filter(
-      (diagnostic) => !excludedPaths.has(diagnostic.path),
-    );
-    const seen = new Set(
-      diagnostics.map((diagnostic) => `${diagnostic.path}:${diagnostic.actualLockState}`),
-    );
-    for (const diagnostic of requiredAudit.diagnostics) {
-      const key = `${diagnostic.path}:${diagnostic.actualLockState}`;
-      if (!seen.has(key)) {
-        diagnostics.push(diagnostic);
-      }
-    }
-    const changedFiles = [
-      ...currentAudit.changedFiles.filter(
-        (file) => !excludedPaths.has(file.path),
-      ),
-      ...requiredAudit.changedFiles,
-    ];
-    const changedPaths = Array.from(
-      new Set([
-        ...currentAudit.changedPaths.filter(
-          (filePath) => !excludedPaths.has(filePath),
-        ),
-        ...requiredAudit.changedPaths,
-      ]),
-    );
-    const renameDiagnostics = [
-      ...currentAudit.renameDiagnostics,
-      ...requiredAudit.renameDiagnostics,
-    ];
-
-    return {
-      ...currentAudit,
-      mergeTargetRef,
-      claim,
-      changedFiles,
-      changedPaths,
-      renameDiagnostics,
-      diagnostics,
-      fresh: currentAudit.fresh && requiredAudit.fresh,
-      mergeable: currentAudit.mergeable && requiredAudit.mergeable,
-      passed:
-        (excludedPaths.size > 0
-          ? requiredAudit.diagnostics.length === 0
-          : requiredAudit.passed) &&
-        (excludedPaths.size > 0 ? diagnostics.length === 0 : currentAudit.passed) &&
-        renameDiagnostics.length === 0,
-    };
-  } finally {
-    store.close();
-  }
 }
 
 /**
@@ -1008,14 +886,17 @@ export async function transitionWorkItem(
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const config = await loadConsumerConfig(rootDir, options.consumerConfig);
   const filePath = await resolveWorkItemFile(rootDir, config, options.id);
-  return transitionWorkItemDocument(options, await readMarkdown(filePath));
+  const targetPath = await fs.realpath(filePath);
+  const bytes = await fs.readFile(targetPath);
+  return transitionWorkItemDocument(options, parseMarkdown(filePath, bytes.toString()), bytes);
 }
 
 export async function transitionWorkItemDocument(
   options: TransitionWorkItemOptions,
   document: MarkdownDocument,
+  expectedBytes?: Buffer,
 ): Promise<TransitionWorkItemResult> {
-  return commitWorkItemTransition(options, prepareWorkItemTransition(options, document));
+  return commitWorkItemTransition(options, prepareWorkItemTransition(options, document), expectedBytes);
 }
 
 export function prepareWorkItemTransition(
@@ -1070,11 +951,33 @@ export function prepareWorkItemTransition(
 export async function commitWorkItemTransition(
   options: TransitionWorkItemOptions,
   document: MarkdownDocument,
+  expectedBytes?: Buffer,
 ): Promise<TransitionWorkItemResult> {
   const { filePath } = document;
   if (!options.dryRun) {
-    options.verifyBeforeWrite?.(filePath);
-    await writeMarkdown(filePath, document.frontmatter, document.body);
+    const rootDir = path.resolve(options.rootDir ?? process.cwd());
+    const targetPath = await fs.realpath(filePath);
+    const expected = expectedBytes ?? await fs.readFile(targetPath);
+    const original = await fs.lstat(targetPath);
+    if (!original.isFile() || await fs.realpath(targetPath) !== targetPath) throw new Error('Unsafe Work Item output');
+    await fs.access(targetPath, constants.W_OK);
+    const runtime = path.join(rootDir, '.doc-vader', 'runtime');
+    await fs.mkdir(runtime, { recursive: true });
+    const temp = path.join(runtime, `.work-transition-${randomUUID()}.tmp`);
+    const serialized = Buffer.from(stringifyMarkdown(document.frontmatter, document.body));
+    const handle = await fs.open(temp, 'wx', original.mode & 0o777);
+    try {
+      try { await handle.writeFile(serialized); }
+      finally { await handle.close(); }
+      await commitCanonicalWorkItem({
+        root: rootDir, file: targetPath, expected, temp,
+        beforeRename: async () => options.verifyBeforeWrite?.(filePath),
+        stale: () => new Error('Work Item changed before transition commit'),
+      });
+    } catch (error) {
+      await fs.unlink(temp).catch(() => undefined);
+      throw error;
+    }
   }
 
   return {
@@ -1094,7 +997,11 @@ export async function linkWorkItem(
   const filePath = pinned?.filePath ?? (options.canonicalTarget
     ? await resolveCanonicalItem(rootDir, options.id)
     : await resolveWorkItemFile(rootDir, config, options.id));
-  const document = pinned ? parseMarkdown(filePath, pinned.bytes.toString()) : await readMarkdown(filePath);
+  const requestedPath = path.resolve(filePath);
+  const targetPath = await fs.realpath(filePath);
+  if (pinned && targetPath !== requestedPath) throw new Error('Unsafe Work Item output');
+  const originalBytes = pinned?.bytes ?? await fs.readFile(targetPath);
+  const document = parseMarkdown(filePath, originalBytes.toString());
   const links = ensureWorkItemLinks(document.frontmatter);
   const bucketKey = options.kind === "pr" ? "pull_requests" : options.kind;
   const normalizedValue = normalizeLink(options.kind, options.value);
@@ -1103,29 +1010,23 @@ export async function linkWorkItem(
     normalizedValue,
   ]);
 
-  if (pinned && !options.dryRun) {
-    // Stage bytes derived only from the original blob. Rename never follows a
-    // replacement symlink and never patches an inode moved to another WI path.
-    const original = await fs.lstat(filePath);
-    if (!original.isFile() || await fs.realpath(filePath) !== filePath) throw new Error('Unsafe Work Item output');
-    await fs.access(filePath, constants.W_OK);
-    const temp = path.join(path.dirname(filePath), `.record-link-${randomUUID()}.tmp`);
+  if (!options.dryRun) {
+    const original = await fs.lstat(targetPath);
+    if (!original.isFile() || await fs.realpath(targetPath) !== targetPath) throw new Error('Unsafe Work Item output');
+    await fs.access(targetPath, constants.W_OK);
+    const temp = path.join(path.dirname(targetPath), `.record-link-${randomUUID()}.tmp`);
     const handle = await fs.open(temp, 'wx', original.mode & 0o777);
     try {
       try { await handle.writeFile(stringifyMarkdown(document.frontmatter, document.body)); }
       finally { await handle.close(); }
-      // Resolution checks uniqueness; it must never choose the write destination.
-      if (await resolveCanonicalItem(rootDir, options.id) !== filePath || await fs.realpath(filePath) !== filePath ||
-          !(await fs.lstat(filePath)).isFile() || !(await fs.readFile(filePath)).equals(pinned.bytes)) {
-        throw new Error('Audited Work Item changed before linking');
-      }
-      await fs.rename(temp, filePath);
+      await commitCanonicalWorkItem({
+        root: rootDir, file: targetPath, expected: originalBytes, temp,
+        stale: () => new Error('Work Item changed before linking'),
+      });
     } catch (error) {
-      await fs.unlink(temp);
+      await fs.unlink(temp).catch(() => undefined);
       throw error;
     }
-  } else if (!options.dryRun) {
-    await writeMarkdown(filePath, document.frontmatter, document.body);
   }
 
   return {
@@ -1244,19 +1145,6 @@ export async function finalizeWorkItem(
   });
   if (validationErrors.length > 0) {
     throw new Error(validationErrors.join("\n"));
-  }
-
-  const runtimeAudit = runRuntimeClaimCoverageAudit({
-    rootDir,
-    taskId: options.id,
-    requiredPaths: [filePath, archivePath],
-  });
-  if (!runtimeAudit.passed) {
-    throw new TaskCommandError(
-      "WORK_ITEM_CHANGED_FILE_LOCK_AUDIT_FAILED",
-      `Cannot finalize '${options.id}' until changed-file lock coverage passes.`,
-      { id: options.id, audit: runtimeAudit },
-    );
   }
 
   document.frontmatter.status = "completed";
