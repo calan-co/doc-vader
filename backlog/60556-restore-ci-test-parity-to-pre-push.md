@@ -5,10 +5,9 @@ title: Restore CI test parity to the pre-push hook
 type: work-item
 subtype: task
 lifecycle: active
-status: completed
-status_reason: completed
+status: running
+status_reason: reverting-for-pr-workflow
 priority: medium
-completed_date: '2026-12-11'
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/171
@@ -146,6 +145,20 @@ transition_receipts:
       status: running
       status_reason: reverting-for-pr-workflow
     claim_sha256: ba691ba042bcedd9a61a36f5969026bc95859dccdc7e47f24e6bce35673baf2f
+  - item: wi:60556
+    at: '2026-12-11T23:40:21.759Z'
+    before_sha256: 8d06cc78ff996e800cfd148074b87b9fad26f1c21cd09438d619507a4d7adfde
+    category: execution
+    rule: rollback-completed-to-running-for-pr-workflow
+    from:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    to:
+      lifecycle: active
+      status: running
+      status_reason: reverting-for-pr-workflow
+    claim_sha256: 9c3e953ebbde80cd9bf11e0c56e74b1894060fd0656a0f3ec6e1c4c3fcc1f4d4
 ---
 
 ## Goal
