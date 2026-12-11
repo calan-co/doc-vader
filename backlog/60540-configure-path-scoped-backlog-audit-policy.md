@@ -5,10 +5,9 @@ title: Configure path-scoped backlog audit policy
 type: work-item
 subtype: task
 lifecycle: active
-status: completed
-status_reason: completed
+status: running
+status_reason: reverting-for-pr-workflow
 priority: high
-completed_date: '2026-12-11'
 links:
   depends_on:
     - '[[60539-set-canonical-work-item-state]]'
@@ -49,6 +48,20 @@ transition_receipts:
       status: running
       status_reason: implementation
     claim_sha256: 5984e3cfc475017ca2cbd9e288e30fff65095a8bc0cd5c4d4068bd1953d6fff7
+  - item: wi:60540
+    at: '2026-12-11T04:07:03.227Z'
+    before_sha256: ec2bbc201ef3985ec4f521cfb785e2e88e5ac85b9fa73f99a205fe5d586c36b4
+    category: execution
+    rule: rollback-completed-to-running-for-pr-workflow
+    from:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    to:
+      lifecycle: active
+      status: running
+      status_reason: reverting-for-pr-workflow
+    claim_sha256: 43df2d62077ded55030f7fc6ce5499fc5f555dedc83048011d7c6e5686e10244
 metadata_receipts:
   - item: wi:60540
     at: '2026-12-11T01:21:23.582Z'
