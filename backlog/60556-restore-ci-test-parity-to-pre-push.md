@@ -6,7 +6,7 @@ type: work-item
 subtype: task
 lifecycle: active
 status: running
-status_reason: reverting-for-pr-workflow
+status_reason: implementation
 priority: medium
 links:
   pull_requests:
