@@ -14,6 +14,7 @@ import {
 import { getProviderForForge } from "../backlog/provider-registry.js";
 import type { BacklogAutomationProvider } from "../backlog/provider.js";
 import { resolveCanonicalItem } from '../work/canonical-item.js';
+import { commitCanonicalWorkItem } from '../work/atomic-write.js';
 
 export type LinkKind = "pr" | "evidence" | "reference";
 export type ForgeProvider = "github" | "gitlab" | "bitbucket" | "subversion";
@@ -885,14 +886,17 @@ export async function transitionWorkItem(
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const config = await loadConsumerConfig(rootDir, options.consumerConfig);
   const filePath = await resolveWorkItemFile(rootDir, config, options.id);
-  return transitionWorkItemDocument(options, await readMarkdown(filePath));
+  const targetPath = await fs.realpath(filePath);
+  const bytes = await fs.readFile(targetPath);
+  return transitionWorkItemDocument(options, parseMarkdown(filePath, bytes.toString()), bytes);
 }
 
 export async function transitionWorkItemDocument(
   options: TransitionWorkItemOptions,
   document: MarkdownDocument,
+  expectedBytes?: Buffer,
 ): Promise<TransitionWorkItemResult> {
-  return commitWorkItemTransition(options, prepareWorkItemTransition(options, document));
+  return commitWorkItemTransition(options, prepareWorkItemTransition(options, document), expectedBytes);
 }
 
 export function prepareWorkItemTransition(
@@ -947,11 +951,33 @@ export function prepareWorkItemTransition(
 export async function commitWorkItemTransition(
   options: TransitionWorkItemOptions,
   document: MarkdownDocument,
+  expectedBytes?: Buffer,
 ): Promise<TransitionWorkItemResult> {
   const { filePath } = document;
   if (!options.dryRun) {
-    options.verifyBeforeWrite?.(filePath);
-    await writeMarkdown(filePath, document.frontmatter, document.body);
+    const rootDir = path.resolve(options.rootDir ?? process.cwd());
+    const targetPath = await fs.realpath(filePath);
+    const expected = expectedBytes ?? await fs.readFile(targetPath);
+    const original = await fs.lstat(targetPath);
+    if (!original.isFile() || await fs.realpath(targetPath) !== targetPath) throw new Error('Unsafe Work Item output');
+    await fs.access(targetPath, constants.W_OK);
+    const runtime = path.join(rootDir, '.doc-vader', 'runtime');
+    await fs.mkdir(runtime, { recursive: true });
+    const temp = path.join(runtime, `.work-transition-${randomUUID()}.tmp`);
+    const serialized = Buffer.from(stringifyMarkdown(document.frontmatter, document.body));
+    const handle = await fs.open(temp, 'wx', original.mode & 0o777);
+    try {
+      try { await handle.writeFile(serialized); }
+      finally { await handle.close(); }
+      await commitCanonicalWorkItem({
+        root: rootDir, file: targetPath, expected, temp,
+        beforeRename: async () => options.verifyBeforeWrite?.(filePath),
+        stale: () => new Error('Work Item changed before transition commit'),
+      });
+    } catch (error) {
+      await fs.unlink(temp).catch(() => undefined);
+      throw error;
+    }
   }
 
   return {
@@ -971,7 +997,11 @@ export async function linkWorkItem(
   const filePath = pinned?.filePath ?? (options.canonicalTarget
     ? await resolveCanonicalItem(rootDir, options.id)
     : await resolveWorkItemFile(rootDir, config, options.id));
-  const document = pinned ? parseMarkdown(filePath, pinned.bytes.toString()) : await readMarkdown(filePath);
+  const requestedPath = path.resolve(filePath);
+  const targetPath = await fs.realpath(filePath);
+  if (pinned && targetPath !== requestedPath) throw new Error('Unsafe Work Item output');
+  const originalBytes = pinned?.bytes ?? await fs.readFile(targetPath);
+  const document = parseMarkdown(filePath, originalBytes.toString());
   const links = ensureWorkItemLinks(document.frontmatter);
   const bucketKey = options.kind === "pr" ? "pull_requests" : options.kind;
   const normalizedValue = normalizeLink(options.kind, options.value);
@@ -980,29 +1010,23 @@ export async function linkWorkItem(
     normalizedValue,
   ]);
 
-  if (pinned && !options.dryRun) {
-    // Stage bytes derived only from the original blob. Rename never follows a
-    // replacement symlink and never patches an inode moved to another WI path.
-    const original = await fs.lstat(filePath);
-    if (!original.isFile() || await fs.realpath(filePath) !== filePath) throw new Error('Unsafe Work Item output');
-    await fs.access(filePath, constants.W_OK);
-    const temp = path.join(path.dirname(filePath), `.record-link-${randomUUID()}.tmp`);
+  if (!options.dryRun) {
+    const original = await fs.lstat(targetPath);
+    if (!original.isFile() || await fs.realpath(targetPath) !== targetPath) throw new Error('Unsafe Work Item output');
+    await fs.access(targetPath, constants.W_OK);
+    const temp = path.join(path.dirname(targetPath), `.record-link-${randomUUID()}.tmp`);
     const handle = await fs.open(temp, 'wx', original.mode & 0o777);
     try {
       try { await handle.writeFile(stringifyMarkdown(document.frontmatter, document.body)); }
       finally { await handle.close(); }
-      // Resolution checks uniqueness; it must never choose the write destination.
-      if (await resolveCanonicalItem(rootDir, options.id) !== filePath || await fs.realpath(filePath) !== filePath ||
-          !(await fs.lstat(filePath)).isFile() || !(await fs.readFile(filePath)).equals(pinned.bytes)) {
-        throw new Error('Audited Work Item changed before linking');
-      }
-      await fs.rename(temp, filePath);
+      await commitCanonicalWorkItem({
+        root: rootDir, file: targetPath, expected: originalBytes, temp,
+        stale: () => new Error('Work Item changed before linking'),
+      });
     } catch (error) {
-      await fs.unlink(temp);
+      await fs.unlink(temp).catch(() => undefined);
       throw error;
     }
-  } else if (!options.dryRun) {
-    await writeMarkdown(filePath, document.frontmatter, document.body);
   }
 
   return {
