@@ -254,7 +254,17 @@ Validation profiles control which rules and severity levels are applied:
 | `strict`  | All rules enforced                                  |
 | `ci`      | CI-safe: machine-readable output, fail on any error |
 
-You can also pass a path to a custom JSON profile file.
+You can also pass a path to a custom JSON profile file. `pathRules` paths are relative to the repository root; `.` matches all repository-relative files, and the longest matching path wins. By default, active items with no inbound links are reported but do not affect the exit code. To enforce them in a subtree:
+
+```json
+{
+  "backlogValidation": {
+    "pathRules": [{ "path": "backlog/release", "noInboundActive": "error" }]
+  }
+}
+```
+
+`noInboundActive` is `warning` or `error`; malformed rules fail validation instead of being ignored. Archived files remain available for wikilink resolution. They are audited only when `includeArchive` is enabled.
 
 ## Contributing
 
