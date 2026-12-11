@@ -5,8 +5,8 @@ title: Configure path-scoped backlog audit policy
 type: work-item
 subtype: task
 lifecycle: active
-status: running
-status_reason: implementation
+status: ready
+status_reason: recoverable
 priority: high
 links:
   depends_on:
