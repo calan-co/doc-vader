@@ -72,6 +72,7 @@ import {
 import { main as runStatusReasonCompatibility } from "../lib/work-management/status-reason-compatibility.js";
 import { registerInitCommand } from "../lib/init/command.js";
 import { loadSqliteForJsonCommand } from '../lib/runtime/sqlite-json.js';
+import { patchWorkMetadata } from "../lib/work/patch-metadata.js";
 import { setWorkState } from "../lib/work/set-state.js";
 import { createDocument } from "../lib/template/create.js";
 import {
@@ -2339,6 +2340,22 @@ program.hook('preSubcommand', (parent, selected) => {
     } catch (error) {
       failTaskCommand(error instanceof TaskCommandError ? error : new TaskCommandError(
         "WORK_SET_FAILED", error instanceof Error ? error.message : String(error),
+      ), true);
+    }
+  });
+  workCommand.command("patch <work-id>")
+  .configureOutput({ outputError: (message, write) => write(JSON.stringify({ error: { code: 'WORK_PATCH_INVALID_ARGUMENT', message: message.trim() } }) + '\n') })
+  .description("Atomically patch allowlisted Work Item metadata under an active claim")
+  .requiredOption("--claim <token>", "Active claim for this Work Item")
+  .requiredOption("--operations <path>", "JSON file containing RFC6901 add, replace, or remove operations")
+  .action(async (id, opts) => {
+    try {
+      loadSqliteForJsonCommand();
+      const operations = JSON.parse(await fs.readFile(opts.operations, "utf8"));
+      printTaskJson(await patchWorkMetadata(resolveGitRoot(), id, { claim: opts.claim, operations }));
+    } catch (error) {
+      failTaskCommand(error instanceof TaskCommandError ? error : new TaskCommandError(
+        "WORK_PATCH_FAILED", error instanceof Error ? error.message : String(error),
       ), true);
     }
   });

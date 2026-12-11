@@ -65,6 +65,7 @@ function workCommandTree(): readonly WorkCommandInventoryDefinition[] {
     { name: "record" },
     { name: "create" },
     { name: "set" },
+    { name: "patch" },
   ];
 }
 

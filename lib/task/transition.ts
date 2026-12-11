@@ -441,7 +441,7 @@ async function applyTaskTransition(options: {
   } : undefined;
 
   const workItem = proposed
-    ? await commitWorkItemTransition({ ...transition, verifyBeforeWrite }, proposed)
+    ? await commitWorkItemTransition({ ...transition, verifyBeforeWrite }, proposed, 'bytes' in options.task ? options.task.bytes : undefined)
     : await transitionWorkItem(transition);
 
   return {
