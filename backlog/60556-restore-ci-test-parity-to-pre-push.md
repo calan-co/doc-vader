@@ -1,16 +1,19 @@
 ---
-type: work-item
 $schema: schemas/work-management/frontmatter/work-item.json
-$content_schema: schemas/work-management/content/work-item.json
+id: wi-60556
+title: Restore CI test parity to the pre-push hook
+type: work-item
+subtype: task
 lifecycle: active
 status: running
 status_reason: implementation
-id: wi-60556
-title: Restore CI test parity to the pre-push hook
-subtype: task
 priority: medium
+links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/171
 tags:
   - afk
+$content_schema: schemas/work-management/content/work-item.json
 transition_receipts:
   - item: wi:60556
     at: '2026-12-11T06:15:52.545Z'
