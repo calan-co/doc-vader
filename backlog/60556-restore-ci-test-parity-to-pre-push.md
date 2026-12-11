@@ -11,6 +11,8 @@ priority: medium
 links:
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/171
+  evidence:
+    - '[[record-wi60556-final-ca34dabe]]'
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
