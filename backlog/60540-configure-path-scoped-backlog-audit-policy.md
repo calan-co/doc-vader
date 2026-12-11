@@ -12,7 +12,6 @@ links:
   depends_on:
     - '[[60539-set-canonical-work-item-state]]'
   evidence:
-    - '[[record-20261204-044321-60540]]'
     - '[[record-wi-60540-integrated-validation]]'
     - '[[record-wi-60540-terminal-validation]]'
   pull_requests:
@@ -48,6 +47,14 @@ transition_receipts:
       status: running
       status_reason: implementation
     claim_sha256: 5984e3cfc475017ca2cbd9e288e30fff65095a8bc0cd5c4d4068bd1953d6fff7
+metadata_receipts:
+  - item: wi:60540
+    at: '2026-12-11T01:21:23.582Z'
+    before_sha256: d998bcc0d3113677154f4961a4f3c22e74bdf2dcafb825f3717fd3798d23859f
+    claim_sha256: 43df2d62077ded55030f7fc6ce5499fc5f555dedc83048011d7c6e5686e10244
+    operations_sha256: b4d40d288cbb253f09e82d8619dd3b64dbcf5155a1c9aefafe198760b30ec8da
+    paths:
+      - /links/evidence
 ---
 
 ## Goal
