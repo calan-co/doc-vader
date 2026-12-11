@@ -5,8 +5,8 @@ title: Restore CI test parity to the pre-push hook
 type: work-item
 subtype: task
 lifecycle: active
-status: completed
-status_reason: completed
+status: running
+status_reason: reverting-for-pr-workflow
 priority: medium
 links:
   pull_requests:
@@ -72,7 +72,20 @@ transition_receipts:
       outputs:
         - backlog/60556-restore-ci-test-parity-to-pre-push.md
       digest: 2555b66854b402f04006efeffb6aa05e5b5831becdd4d4059ceb7403352aebc6
-completed_date: '2026-12-11'
+  - item: wi:60556
+    at: '2026-12-11T22:48:09.348Z'
+    before_sha256: b484d28e4355cfcfbb76a14e509ccafe7122918ef02818ade44dc054f07525fa
+    category: execution
+    rule: rollback-completed-to-running-for-pr-workflow
+    from:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    to:
+      lifecycle: active
+      status: running
+      status_reason: reverting-for-pr-workflow
+    claim_sha256: 19ab31f8c0a6173dba0eda6ec4ab24b6522aca8f6bc30150ff23f9ab186ce215
 ---
 
 ## Goal
