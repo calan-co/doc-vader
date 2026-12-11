@@ -5,9 +5,10 @@ title: Configure path-scoped backlog audit policy
 type: work-item
 subtype: task
 lifecycle: active
-status: ready
-status_reason: recoverable
+status: completed
+status_reason: completed
 priority: high
+completed_date: '2026-12-11'
 links:
   depends_on:
     - '[[60539-set-canonical-work-item-state]]'
