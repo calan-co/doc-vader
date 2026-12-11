@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-10T21:41:41.907Z",
+  "generated_at": "2026-12-11T01:27:11.591Z",
   "options": {
-    "backlogDir": "/private/tmp/dv-60541-c4-metadata/backlog",
-    "rootDir": "/private/tmp/dv-60541-c4-metadata",
+    "backlogDir": "/private/tmp/dv-60540-inspect/backlog",
+    "rootDir": "/private/tmp/dv-60540-inspect",
     "format": "json",
     "failOn": "error",
     "schemaMap": "schemas/frontmatter/schema-map.json",
@@ -16,11 +16,11 @@
     ]
   },
   "totals": {
-    "files": 440,
+    "files": 442,
     "duplicate_ids": 2,
     "unresolved_wikilinks": 0,
     "parse_errors": 0,
-    "no_inbound_active": 123,
+    "no_inbound_active": 124,
     "schema_violations": 0
   },
   "duplicate_ids": [
@@ -737,6 +737,12 @@
       "id": "record:20261014-044753-60507",
       "status": "ready",
       "title": "Backlog scan evidence for wi-60507"
+    },
+    {
+      "file": "backlog/records/record-20261204-044321-60540.md",
+      "id": "record:20261204-044321-60540",
+      "status": "ready",
+      "title": "Backlog scan evidence for wi-60540"
     },
     {
       "file": "backlog/records/record-20261205-054836-60541.md",
