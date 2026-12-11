@@ -5,8 +5,8 @@ title: Restore CI test parity to the pre-push hook
 type: work-item
 subtype: task
 lifecycle: active
-status: running
-status_reason: reverting-for-pr-workflow
+status: ready
+status_reason: recoverable
 priority: medium
 links:
   pull_requests:
