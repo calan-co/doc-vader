@@ -173,3 +173,4 @@ Make the pre-push hook run a bounded representative test check so stale public C
 ## Notes
 
 - Created after PR #168 CI caught a stale dv lock expectation that the configured pre-push policy checks did not execute.
+- 2026-12-11: Closed as completed with evidence in backlog/audit/auditing-backlog-report.json.
