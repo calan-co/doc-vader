@@ -15,6 +15,7 @@ links:
     - '[[record-wi-60540-integrated-validation]]'
     - '[[record-wi-60540-terminal-validation]]'
     - '[[record-wi-60540-exact-head-c0fc07c1]]'
+    - '[[record-wi-60540-preterminal-de028b58]]'
   pull_requests:
     - https://github.com/calan-co/doc-vader/pull/169
 tags:
