@@ -16,6 +16,7 @@ links:
     - '[[record-wi60556-final-restoration]]'
     - '[[record-wi-60556-closure-evidence-remediation]]'
     - '[[record-wi-60556-preterminal-8cd2b21f]]'
+    - '[[record-wi-60556-final-ci-audit-6ca9ac76]]'
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
