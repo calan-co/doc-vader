@@ -14,6 +14,7 @@ links:
   evidence:
     - '[[record-wi60556-final-ca34dabe]]'
     - '[[record-wi60556-final-restoration]]'
+    - '[[record-wi-60556-closure-evidence-remediation]]'
 tags:
   - afk
 $content_schema: schemas/work-management/content/work-item.json
