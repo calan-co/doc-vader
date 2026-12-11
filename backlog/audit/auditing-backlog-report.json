@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-11T01:27:11.591Z",
+  "generated_at": "2026-12-11T01:29:38.159Z",
   "options": {
     "backlogDir": "/private/tmp/dv-60540-inspect/backlog",
     "rootDir": "/private/tmp/dv-60540-inspect",
@@ -16,7 +16,7 @@
     ]
   },
   "totals": {
-    "files": 442,
+    "files": 443,
     "duplicate_ids": 2,
     "unresolved_wikilinks": 0,
     "parse_errors": 0,
