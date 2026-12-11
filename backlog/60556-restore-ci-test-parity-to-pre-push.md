@@ -1,16 +1,44 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60556'
-title: 'Restore CI test parity to the pre-push hook'
-subtype: 'task'
-priority: 'medium'
+type: work-item
+$schema: schemas/work-management/frontmatter/work-item.json
+$content_schema: schemas/work-management/content/work-item.json
+lifecycle: active
+status: running
+status_reason: implementation
+id: wi-60556
+title: Restore CI test parity to the pre-push hook
+subtype: task
+priority: medium
 tags:
-  - 'afk'
+  - afk
+transition_receipts:
+  - item: wi:60556
+    at: '2026-12-11T06:15:52.545Z'
+    before_sha256: 49d4e7d13ae0bc277502df61e08eb68ba82133eb1117c6261cf259ea862f6b10
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+  - item: wi:60556
+    at: '2026-12-11T06:16:04.120Z'
+    before_sha256: 39a169ddd46da2ee1df459a90310a952a8108aa80809975c7bc50770a8924104
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: 19ab31f8c0a6173dba0eda6ec4ab24b6522aca8f6bc30150ff23f9ab186ce215
 ---
 
 ## Goal
@@ -35,7 +63,7 @@ Make the pre-push hook run a bounded representative test check so stale public C
 
 ## Relationships
 
-- `depends_on`: `work-item:60555` Note: Keep hook parity work separate from active C4 lock-removal implementation.
+- `depends_on`: `work-item:60555`
 
 ## Notes
 
