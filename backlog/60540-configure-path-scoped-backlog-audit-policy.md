@@ -5,8 +5,8 @@ title: Configure path-scoped backlog audit policy
 type: work-item
 subtype: task
 lifecycle: active
-status: running
-status_reason: reverting-for-pr-workflow
+status: completed
+status_reason: completed
 priority: high
 links:
   depends_on:
@@ -63,6 +63,42 @@ transition_receipts:
       status: running
       status_reason: reverting-for-pr-workflow
     claim_sha256: 43df2d62077ded55030f7fc6ce5499fc5f555dedc83048011d7c6e5686e10244
+  - item: wi:60540
+    at: '2026-12-11T04:38:38.186Z'
+    before_sha256: 87db69956dfb0b9e193e00ab3789a8db9826b8bc09bda1197254844d82a080d6
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: reverting-for-pr-workflow
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 43df2d62077ded55030f7fc6ce5499fc5f555dedc83048011d7c6e5686e10244
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/169
+      prId: 5751594007
+      repoId: 1095948626
+      source: pilot-readiness/wi60540-post-c4
+      head: 985a8fa27c7a69c73102ea9d7282c0fd33626313
+      target: staging
+      base: f9ab06c4467b6b06146b68f7d7972d05a43adb77
+      inputs:
+        - .changeset/path-scoped-backlog-audit-policy.md
+        - README.md
+        - backlog/60540-configure-path-scoped-backlog-audit-policy.md
+        - backlog/audit/auditing-backlog-report.json
+        - backlog/records/record-wi-60540-exact-head-c0fc07c1.md
+        - backlog/records/record-wi-60540-integrated-validation.md
+        - backlog/records/record-wi-60540-preterminal-de028b58.md
+        - backlog/records/record-wi-60540-terminal-validation.md
+        - lib/backlog/audit.ts
+        - tests/backlog-audit.test.ts
+      outputs:
+        - backlog/60540-configure-path-scoped-backlog-audit-policy.md
+      digest: 024531d98460539cc3ef07a630a1c32b25cfe9c2050c6f40ff1cfbd349802c34
 metadata_receipts:
   - item: wi:60540
     at: '2026-12-11T01:21:23.582Z'
@@ -71,6 +107,7 @@ metadata_receipts:
     operations_sha256: b4d40d288cbb253f09e82d8619dd3b64dbcf5155a1c9aefafe198760b30ec8da
     paths:
       - /links/evidence
+completed_date: '2026-12-11'
 ---
 
 ## Goal
