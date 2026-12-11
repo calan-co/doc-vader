@@ -5,10 +5,12 @@ title: Author schema-aware Work Item metadata
 type: work-item
 subtype: feature
 lifecycle: active
-status: ready
-status_reason: prioritized
+status: running
+status_reason: implementation
 priority: high
 links:
+  pull_requests:
+    - https://github.com/calan-co/doc-vader/pull/148
   reference:
     - '[[work-package-store-contract]]'
     - '[[60539-set-canonical-work-item-state]]'
@@ -32,6 +34,34 @@ transition_receipts:
       lifecycle: active
       status: ready
       status_reason: prioritized
+  - item: wi:60541
+    at: '2026-12-06T10:30:21.752Z'
+    before_sha256: 73cc9501f3e7ee936c1f66b75787db6c44579e22edf6757249241d007fa4319b
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: cf6f2a3d793e71c9b8f9625eb10a125656131964acb00f88bfdd987084b9d3b4
+  - item: wi:60541
+    at: '2026-12-06T22:29:56.247Z'
+    before_sha256: dc7470876c8532e79da23fc56827a76997f3c3c922b7b82085a53e8e266d6f12
+    category: execution
+    rule: forward-ready-to-running
+    from:
+      lifecycle: active
+      status: ready
+      status_reason: recoverable
+    to:
+      lifecycle: active
+      status: running
+      status_reason: implementation
+    claim_sha256: 3ed945b828a1dae8beb6c749528183bc24d8cd32d82661d86adc74561af76567
 ---
 
 ## Goal
