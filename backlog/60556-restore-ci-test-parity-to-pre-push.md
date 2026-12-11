@@ -52,19 +52,19 @@ Make the pre-push hook run a bounded representative test check so stale public C
 
 ## Tasks
 
-- [ ] Measure existing pre-push duration and select a deterministic bounded test command or affected-test strategy that catches removed-command contract regressions.
+- [x] Measure existing pre-push duration and select a deterministic bounded test command or affected-test strategy that catches removed-command contract regressions.
 
-- [ ] Add the selected test check after existing schema, changeset, and work-item policy checks with clear failure output.
+- [x] Add the selected test check after existing schema, changeset, and work-item policy checks with clear failure output.
 
-- [ ] Add hook-level regressions for a stale removed-command expectation and a passing representative change.
+- [x] Add hook-level regressions for a stale removed-command expectation and a passing representative change.
 
 ## Acceptance Criteria
 
-- [ ] A stale test expecting a removed public CLI command to succeed causes pre-push to fail before push.
+- [x] A stale test expecting a removed public CLI command to succeed causes pre-push to fail before push.
 
-- [ ] The hook retains existing policy checks and documents a bounded test-selection and timing policy.
+- [x] The hook retains existing policy checks and documents a bounded test-selection and timing policy.
 
-- [ ] Regressions prove both failing stale-contract and passing representative paths.
+- [x] Regressions prove both failing stale-contract and passing representative paths.
 
 ## Relationships
 
