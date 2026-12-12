@@ -5,8 +5,8 @@ title: Restore CI test parity to the pre-push hook
 type: work-item
 subtype: task
 lifecycle: active
-status: running
-status_reason: reverting-for-pr-workflow
+status: completed
+status_reason: completed
 priority: medium
 links:
   pull_requests:
@@ -206,6 +206,39 @@ transition_receipts:
       status: running
       status_reason: reverting-for-pr-workflow
     claim_sha256: 9c3e953ebbde80cd9bf11e0c56e74b1894060fd0656a0f3ec6e1c4c3fcc1f4d4
+  - item: wi:60556
+    at: '2026-12-12T00:00:09.460Z'
+    before_sha256: 5353501938dcea8497275bff536e71d69dcb3d4c973d21cebfbce339c40e5ff5
+    category: terminal
+    rule: completed-from-running
+    from:
+      lifecycle: active
+      status: running
+      status_reason: reverting-for-pr-workflow
+    to:
+      lifecycle: active
+      status: completed
+      status_reason: completed
+    claim_sha256: 9c3e953ebbde80cd9bf11e0c56e74b1894060fd0656a0f3ec6e1c4c3fcc1f4d4
+    pr_scope:
+      pr: https://github.com/calan-co/doc-vader/pull/171
+      prId: 5769743765
+      repoId: 1095948626
+      source: pilot-readiness/wi-prepush-ci-parity
+      head: ddf8321cc6acea1ccddc645a28a4eb36e3a560ab
+      target: staging
+      base: 32745ba4c483aae56f7af413f284d425650898d3
+      inputs:
+        - backlog/60556-restore-ci-test-parity-to-pre-push.md
+        - backlog/records/record-wi-60556-closure-evidence-remediation.md
+        - backlog/records/record-wi-60556-final-ci-audit-6ca9ac76.md
+        - backlog/records/record-wi-60556-preterminal-8cd2b21f.md
+        - backlog/records/record-wi60556-final-ca34dabe.md
+        - backlog/records/record-wi60556-final-restoration.md
+      outputs:
+        - backlog/60556-restore-ci-test-parity-to-pre-push.md
+      digest: dad9ac49d1add3a60685e9142c5aff4c55008676d55b252630a0a422e6242d39
+completed_date: '2026-12-12'
 ---
 
 ## Goal
