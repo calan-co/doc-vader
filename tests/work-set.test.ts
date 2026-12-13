@@ -7,6 +7,7 @@ import path from 'node:path';
 import matter from 'gray-matter';
 import { afterEach, expect, it } from 'vitest';
 
+import { publishFixtureHead, publishWorkPr } from './helper/published-work-pr.js';
 import { claimTask, getClaimStatus } from '../lib/task/claims.js';
 
 const cli = path.resolve('dist/cli/doc-vader.js');
@@ -21,8 +22,8 @@ function project() {
   return root;
 }
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
-function run(root: string, args: string[], preload?: string) {
-  return spawnSync(process.execPath, ['--no-warnings', ...(preload ? ['--require', preload] : []), cli, ...args], { cwd: root, encoding: 'utf8' });
+function run(root: string, args: string[], preload?: string, input?: string, env?: NodeJS.ProcessEnv) {
+  return spawnSync(process.execPath, ['--no-warnings', ...(preload ? ['--require', preload] : []), cli, ...args], { cwd: root, encoding: 'utf8', input, env: { ...process.env, ...env } });
 }
 const admit = ['work', 'set', 'wi-123', '--status', 'ready', '--reason', 'prioritized'];
 it('admits the canonical draft and commits its receipt in the same document', () => {
@@ -103,6 +104,30 @@ it('rolls a canonical completed item back to protected-PR workflow without erasi
   const repaired = matter(readFileSync(path.join(root, file), 'utf8')).data;
   expect(repaired.completed_date).toBeUndefined();
   expect(repaired.transition_receipts).toEqual([...admitted.data.transition_receipts, terminalReceipt, receipt]);
+});
+
+it('rejects a completed-to-running rollback with a released success claim without changing item or runtime bytes', { timeout: 30_000 }, () => {
+  const root = project();
+  expect(run(root, admit).status).toBe(0);
+  const claim = JSON.parse(run(root, ['work', 'claim', 'wi-123', '--json']).stdout).claimToken;
+  expect(run(root, ['work', 'set', 'wi-123', '--status', 'running', '--reason', 'implementation', '--claim', claim]).status).toBe(0);
+  const record = run(root, ['task', 'record', '--claim', claim, '--type', 'test-result', '--payload', '-', '--json'], undefined, JSON.stringify({ id: 'record:wi-123-evidence', summary: 'Completion validation', observation: 'Claim-scoped completion recorded evidence.', outcome: 'pass' }), publishWorkPr(root, '123-test.md'));
+  expect(record.status, record.stderr).toBe(0);
+  const released = run(root, ['claim', 'release', claim, '--outcome', 'success', '--json'], undefined, undefined, publishFixtureHead(root, ['backlog']));
+  expect(released.status, released.stderr).toBe(0);
+
+  const completed = matter(readFileSync(path.join(root, file), 'utf8'));
+  const terminalReceipt = { item: 'wi:123', at: '2026-12-08T00:00:00.000Z', before_sha256: 'a'.repeat(64), category: 'terminal', rule: 'completed-from-running', claim_sha256: 'b'.repeat(64), from: { lifecycle: 'active', status: 'running', status_reason: 'implementation' }, to: { lifecycle: 'active', status: 'completed', status_reason: 'completed' } };
+  writeFileSync(path.join(root, file), matter.stringify(completed.content, { ...completed.data, status: 'completed', status_reason: 'completed', transition_receipts: [...(completed.data.transition_receipts ?? []), terminalReceipt] }));
+  const before = readFileSync(path.join(root, file));
+  const runtimeBefore = readFileSync(path.join(root, '.doc-vader', 'runtime', 'runtime.sqlite'));
+
+  const denied = run(root, ['work', 'set', 'wi-123', '--status', 'running', '--reason', 'reverting-for-pr-workflow', '--claim', claim]);
+
+  expect(denied.status).toBe(1);
+  expect(JSON.parse(denied.stderr).error.code).toBe('WORK_SET_INVALID_CLAIM');
+  expect(readFileSync(path.join(root, file))).toEqual(before);
+  expect(readFileSync(path.join(root, '.doc-vader', 'runtime', 'runtime.sqlite'))).toEqual(runtimeBefore);
 });
 
 it('does not let the legacy review rollback use the protected-PR reason', () => {
