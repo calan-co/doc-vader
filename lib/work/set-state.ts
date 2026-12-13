@@ -18,7 +18,7 @@ import { commitCanonicalWorkItem } from './atomic-write.js';
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const schema = 'schemas/work-management/frontmatter/work-item.json';
 
-async function assertActiveTerminalClaim(claimId: string, id: string, root: string): Promise<void> {
+async function assertActiveExecutionClaim(claimId: string, id: string, root: string): Promise<void> {
   const claim = await getClaimStatus(claimId, { rootDir: root });
   const claim_sha256 = digest(claimId);
   if (claim.state !== 'active' || !claim.taskId) throw new TaskCommandError('WORK_SET_INVALID_CLAIM', 'Provided claim is not active.', { claim_sha256, state: claim.state });
@@ -94,7 +94,7 @@ export async function setWorkState(root: string, workId: string, opts: { status:
           root, file, expected: bytes, temp,
           beforeRename: async () => {
             if (scope) verifyPullRequestScope({root,taskId:data.id,workItem:file}, scope);
-            if (terminal) await assertActiveTerminalClaim(opts.claim!, id, root);
+            if (!admission) await assertActiveExecutionClaim(opts.claim!, id, root);
             authorize();
           },
           stale: () => new TaskCommandError('WORK_SET_STALE', 'Work Item changed before commit.', { id }),

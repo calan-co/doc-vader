@@ -1,18 +1,32 @@
 ---
-type: 'work-item'
-$schema: 'schemas/work-management/frontmatter/work-item.json'
-$content_schema: 'schemas/work-management/content/work-item.json'
-lifecycle: 'draft'
-status: 'draft'
-status_reason: 'awaiting-approval'
-id: 'wi-60559'
-title: 'Reject invalid claims for canonical terminal rollback'
-subtype: 'bug'
-priority: 'high'
+$schema: schemas/work-management/frontmatter/work-item.json
+id: wi-60559
+title: Reject invalid claims for canonical terminal rollback
+type: work-item
+subtype: bug
+lifecycle: active
+status: running
+status_reason: implementation
+priority: high
 tags:
-  - 'afk'
-  - 'bug'
-  - 'work-management'
+  - afk
+  - bug
+  - work-management
+$content_schema: schemas/work-management/content/work-item.json
+transition_receipts:
+  - item: wi:60559
+    at: '2026-12-13T04:48:32.302Z'
+    before_sha256: 4c0ecfae5139edb4756972dcc0381a8678a10b0bc26268278ebffc3921ff05bb
+    category: admission
+    rule: forward-draft-to-ready
+    from:
+      lifecycle: draft
+      status: draft
+      status_reason: awaiting-approval
+    to:
+      lifecycle: active
+      status: ready
+      status_reason: prioritized
 ---
 
 ## Goal
@@ -43,7 +57,7 @@ Reject completed, missing, and released claim tokens before a completed Work Ite
 
 ## Relationships
 
-- `depends_on`: `work-item:60551` Note: Successor defect repair; do not reopen WI-60551.
+- `depends_on`: `work-item:60551`
 
 ## Scope
 
